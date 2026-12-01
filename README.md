@@ -123,7 +123,7 @@ npx skills add bypshkn/emaki-motion-video -g -a claude-code
 install only into the shared `~/.agents/skills` folder, which Claude Code does not read. For
 another agent name it instead (`-a cursor`, `-a codex`), or leave `-a` out and pick from the list.
 `-g` installs it for all your projects; leave it out to install into the current project only.
-Later, `npx skills update` brings the newest version.
+To update later, run the same command again: it replaces the installed copy with the latest version.
 
 **Claude apps and Cowork:**
 [download emaki.zip](https://github.com/bypshkn/emaki-motion-video/releases/latest/download/emaki.zip)
