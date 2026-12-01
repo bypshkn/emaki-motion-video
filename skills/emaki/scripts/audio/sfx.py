@@ -140,14 +140,45 @@ def kick(rng, **_):
     return stereo(I.kick(1.0, rng)), 0.0
 
 
-SFX = {"whoosh": whoosh, "swish": swish, "riser": riser, "downlifter": downlifter, "impact": impact,
+ROOT = "."        # the project folder, set by render_audio: `file` sounds are found from here
+_FILES = {}
+
+
+def file_(rng, path="", seg=(0.0, None), hit=0.0, rate=1.0, fade_out=0.04, **_):
+    """A recorded sound from the project (assets/sfx/*.mp3: the user's or Pixabay files with a row
+    in licenses/assets.yaml): P.sfx(t, "file", path="assets/sfx/stamp.mp3", seg=(0.5, 0.6),
+    hit=0.55, rate=0.9, gain_db=-4). seg = (start, duration) cut from the file; hit = the second
+    in the FILE where its hit sits (lands on the event frame); rate resamples pitch and speed so
+    repeats do not sound identical. Each cut is peak-normalised: gain_db is the level control.
+    Why (a brand film): stamps, a marker, paper and keys from the film's own world read as very
+    organic; synthesized clicks never did."""
+    import os
+    from .voice import load
+    p = path if os.path.isabs(path) else os.path.join(ROOT, path)
+    if p not in _FILES:
+        _FILES[p] = load(p)
+    x = _FILES[p]
+    a = int(seg[0] * SR)
+    b = len(x) if seg[1] is None else min(len(x), a + int(seg[1] * SR))
+    y = x[a:b].copy()
+    if rate != 1.0 and len(y) > 1:
+        n = max(2, int(len(y) / rate))
+        idx = np.linspace(0, len(y) - 1, n)
+        y = np.stack([np.interp(idx, np.arange(len(y)), y[:, c]) for c in range(2)], 1)
+    pk = np.max(np.abs(y)) if len(y) else 0.0
+    if pk > 0:
+        y = y * (0.7 / pk)
+    return fade(y, 0.004, fade_out), max(0.0, (hit - seg[0]) / rate)
+
+
+SFX = {"file": file_, "whoosh": whoosh, "swish": swish, "riser": riser, "downlifter": downlifter, "impact": impact,
        "hit": impact, "sub_hit": sub_hit, "sub": sub_hit, "click": click, "type": type_, "tick": tick,
        "blip": blip, "pop": pop, "chime": chime, "notify": chime, "glitch": glitch, "shimmer": shimmer,
        "beep": beep, "crash": crash, "kick": kick}
 
 # Levels after the 2026-10-08 review: low-end hits (impact, sub_hit, kick) were the loudest thing
 # in the mix and made it muddy; they now sit 4-6 dB lower and every SFX goes through sfx_eq().
-LEVEL_DB = {"whoosh": -7, "swish": -8, "riser": -8, "downlifter": -9, "impact": -7, "hit": -7, "sub_hit": -6,
+LEVEL_DB = {"file": -8, "whoosh": -7, "swish": -8, "riser": -8, "downlifter": -9, "impact": -7, "hit": -7, "sub_hit": -6,
             "sub": -6, "click": -2, "type": -2, "tick": -6, "blip": -8, "pop": -6, "chime": -8, "notify": -8,
             "glitch": -2, "shimmer": -6, "beep": -10, "crash": -10, "kick": -9}
 

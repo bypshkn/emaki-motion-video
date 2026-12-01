@@ -1,0 +1,8 @@
+# Test fixture for the UI overlays (not a client brief).
+topic: UI demo
+type: demo
+duration: 8.5
+format: "16:9"
+language: en
+output: mp4
+texts: []

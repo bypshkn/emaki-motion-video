@@ -12,7 +12,7 @@ import zlib
 import numpy as np
 
 from .env import load_skia
-from .easing import ease as _ease, lerp
+from .easing import ease as _ease, lerp, log_ease
 
 skia = load_skia()
 
@@ -760,18 +760,44 @@ class Layer:
             self.fade_out(t, dur, "in_quad")
         return self
 
-    def pop_in(self, t, dur=None, ease=None, frm=0.0):
+    def _legacy(self, changed="2026-11-24"):
+        """design.yaml `compat` predates this default change: keep the old default."""
+        d = CURRENT["design"]
+        return bool(d is not None and getattr(d, "legacy", None) and d.legacy(changed))
+
+    def pop_in(self, t, dur=None, ease=None, frm=None):
+        """Grow from `frm` x rest scale (default 0.85, never from 0: motion.md 0.5, QA
+        scale_zero) with a quick fade. Until 2026-11-24 the default was 0.0 (design.yaml
+        compat: "2026-11-22" keeps it)."""
         dur = self._dur(dur)
+        if frm is None:
+            frm = 0.0 if self._legacy() else 0.85
         rest = self.scale.rest()
         f = (frm * rest[0], frm * rest[1])
         self.scale.key(t, f).key(t + dur, rest, ease or self._ez(None, "emphasis"))
         self.opacity.key(t, 0.0).key(t + min(dur, 0.15), self.opacity.rest(), "out_quad")
         return self
 
-    def pop_out(self, t, dur=None, ease=None):
-        dur = self._dur(dur, "short")
+    POP_OUT_K = 0.7          # an exit takes 65-75 % of its entrance (motion.md rule 7)
+
+    def pop_out(self, t, dur=None, ease=None, to=None, fade=None):
+        """Shrink to `to` x rest scale (default 0.85) while fading out over the same `dur`
+        (default 0.7 x pop_in's default duration, ease in_cubic). `to=0.0` collapses to a point
+        without the fade: the dot that becomes the next lead. Until 2026-11-24 it always shrank
+        to 0 with in_back and no fade over the `short` duration (design.yaml compat: "2026-11-22"
+        keeps that)."""
+        legacy = self._legacy()
+        if dur is None:
+            dur = self._dur(None, "short") if legacy else self._dur(None) * self.POP_OUT_K
+        if to is None:
+            to = 0.0 if legacy else 0.85
         rest = self.scale.rest()
-        self.scale.key(t, rest).key(t + dur, (0.0, 0.0), ease or "in_back")
+        e = ease or ("in_back" if legacy else "in_cubic")
+        self.scale.key(t, rest).key(t + dur, (rest[0] * to, rest[1] * to), e)
+        if fade is None:
+            fade = to > 0 and not legacy
+        if fade:
+            self.opacity.key(t, self.opacity.base_at(t)).key(t + dur, 0.0, e)
         return self
 
     def scale_from(self, t, s0, dur=None, ease=None):
@@ -895,9 +921,13 @@ class Layer:
         'overlap'  copy deliberately sits on or under other layers (overprint, text under stripes):
                    occlusion and contrast are not checked for it;
         'oblique'  a flat layer is held at an angle to the camera on purpose (a floor-like sheet,
-                   a quick 3D flip that the brief asks for).
+                   a quick 3D flip that the brief asks for);
+        'scale_zero' the element enters from under 0.6 of its size on purpose (a dot that grows
+                   into the next shape, a sticker slam in a playful film);
+        'ui_timing' a UI component in a demo film enters slower than the product would (a hero
+                   window that is the shot, not an interface event).
         `why` is required: one line on why the exception serves the design."""
-        bad = set(what) - {"static", "offframe", "overlap", "oblique"}
+        bad = set(what) - {"static", "offframe", "overlap", "oblique", "scale_zero", "ui_timing"}
         if bad:
             raise ValueError(f"allow(): unknown exception(s) {sorted(bad)}")
         if not why:
@@ -1039,6 +1069,13 @@ class Camera:
         self.aperture = Prop(0.0, "camera.aperture")
         self.cuts = []            # scene times of hard cuts between camera setups (cut()/shot())
         self._tilt_blur = False   # orbit()/crane() moves also drive the automatic motion blur
+        self.log_zoom = True      # eased zoom moves run in log scale (before 2026-11-25: by value)
+
+    def _zkey(self, t0, t1, z1, ease):
+        """Key an eased zoom move from the current zoom at t0 to z1 at t1, in log scale."""
+        z0 = self.zoom.base_at(t0)
+        e = log_ease(ease, z1 / z0) if (self.log_zoom and z0 > 0 and z1 > 0) else ease
+        self.zoom.key(t0, z0).key(t1, z1, e)
 
     @property
     def active(self):
@@ -1204,8 +1241,7 @@ class Camera:
 
     def push(self, t0, t1, zoom=1.12, ease="in_out_sine"):
         """Slow dolly-in over a span (scene seconds); zoom is a multiplier."""
-        z0 = self.zoom.base_at(t0)
-        self.zoom.key(t0, z0).key(t1, z0 * zoom, ease)
+        self._zkey(t0, t1, self.zoom.base_at(t0) * zoom, ease)
         return self
 
     def glide(self, t0, t1, dx=0.0, dy=0.0, zoom=1.0, rotate=0.0, ease="in_out_sine"):
@@ -1215,8 +1251,7 @@ class Camera:
         x, y = self.pos.base_at(t0)
         self.pos.key(t0, (x, y)).key(t1, (x + dx, y + dy), ease)
         if zoom != 1.0:
-            z0 = self.zoom.base_at(t0)
-            self.zoom.key(t0, z0).key(t1, z0 * zoom, ease)
+            self._zkey(t0, t1, self.zoom.base_at(t0) * zoom, ease)
         if rotate:
             r0 = self.rotation.base_at(t0)
             self.rotation.key(t0, r0).key(t1, r0 + rotate, ease)
@@ -1229,8 +1264,7 @@ class Camera:
         x, y = self.pos.base_at(t)
         self.pos.key(t, (x, y)).key(t + dur, tuple(to), ease)
         if zoom is not None:
-            z0 = self.zoom.base_at(t)
-            self.zoom.key(t, z0).key(t + dur, zoom, ease)
+            self._zkey(t, t + dur, zoom, ease)
         if rotate is not None:
             r0 = self.rotation.base_at(t)
             self.rotation.key(t, r0).key(t + dur, rotate, ease)
@@ -1290,9 +1324,15 @@ class Camera:
     def speed_px(self, t, dt):
         """Screen-space displacement (px at project size) of the frame centre and edges between
         t - dt/2 and t + dt/2: drives automatic camera motion blur."""
+        return sum(self.speed_parts(t, dt))
+
+    def speed_parts(self, t, dt):
+        """(pan, other): the displacement of speed_px split into the straight pan, which frame()
+        bridges with a blur along the pan, and the rest (zoom, roll, orbit, crane), which moves the
+        frame edges radially or in arcs and only more sub-frames can smooth."""
         a, b = t - dt / 2, t + dt / 2
         if any(a - 1e-6 <= c <= b + 1e-6 for c in self.cuts):
-            return 0.0                    # a cut is not a move: never blend two setups
+            return 0.0, 0.0               # a cut is not a move: never blend two setups
         (xa, ya), (xb, yb) = self.pos.at(a), self.pos.at(b)
         za, zb = self.zoom.at(a), self.zoom.at(b)
         ra, rb = self.rotation.at(a), self.rotation.at(b)
@@ -1307,7 +1347,7 @@ class Camera:
         if self._tilt_blur:
             orb = (abs(math.radians(self.rx.base_at(b) - self.rx.base_at(a))) +
                    abs(math.radians(self.ry.base_at(b) - self.ry.base_at(a)))) * self.focal * (la + lb) / 2
-        return pan + zoomd + rot + orb
+        return pan, zoomd + rot + orb
 
     # ---- cinematography: setups, cuts and 3D moves (motion.md section 2b) -------------
     SIZES = {"extreme_wide": 0.22, "wide": 0.4, "full": 0.72, "medium": 1.15, "close": 1.9, "extreme_close": 3.4}
@@ -1325,6 +1365,9 @@ class Camera:
         cut inside a running move ends that move. Write the camera in time order."""
         cur = prop.base_at(t)
         if dur and dur > 0:
+            if prop is self.zoom:
+                self._zkey(t, t + dur, v, ease)
+                return
             prop.key(t, cur).key(t + dur, v, ease)
             return
         if t <= 1e-6:
@@ -1565,6 +1608,8 @@ class Scene(Group):
         self.energy = energy
         self.notes = notes
         self.camera = Camera(project.W, project.H)
+        dz = getattr(project, "design", None)
+        self.camera.log_zoom = not (dz is not None and hasattr(dz, "legacy") and dz.legacy("2026-11-25"))
         self.motion_blur = None      # {'samples': 8, 'shutter': 180} to enable for this scene
         self.haze_cfg = None         # atmospheric perspective (haze())
 
@@ -1690,7 +1735,9 @@ class Event:
 class Project:
     def __init__(self, design, duration=None, aspect=None, fps=None, seed=7, short_side=1080):
         from .design import Design
+        self.root = None
         if isinstance(design, str):
+            self.root = os.path.dirname(os.path.abspath(design))
             design = Design.load(design)
         self.design = design
         CURRENT["design"] = design
@@ -1722,6 +1769,14 @@ class Project:
         self.beats_per_bar = int(snd.get("beats_per_bar", 4))
         for name, params in (design.fx.get("enabled") or {}).items():
             self.post[name] = dict(params or {})
+
+    @property
+    def words(self):
+        """Voice-over word times (engine/words.py): P.words.t("got", phrase=12, n=2)."""
+        if getattr(self, "_words", None) is None:
+            from .words import Words
+            self._words = Words.load(self.root or os.getcwd())
+        return self._words
 
     # ---- time grid
     @property
@@ -1782,6 +1837,17 @@ class Project:
 
     def sfx(self, t, kind, accent=False, **params):
         self.events.append(Event(self.frame_snap(t), kind, params, accent))
+        return self
+
+    def defer(self, fn):
+        """Run fn() again after build() returns (render.load_project calls finalize): helpers that
+        depend on the whole film, like a Flood that must cover what the camera shows, re-key then."""
+        self.__dict__.setdefault("_deferred", []).append(fn)
+        return fn
+
+    def finalize(self):
+        for fn in self.__dict__.pop("_deferred", []):
+            fn()
         return self
 
     def blur_window(self, t0, t1, samples=12, shutter=180.0):

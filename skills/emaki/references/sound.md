@@ -10,7 +10,9 @@ about; ask at stage 0). The voice, in order of quality:
    languages and voices: in testing English was good and Ukrainian sounded robotic, so outside
    English offer the user's recording first, and the user listens before committing.
 The music: the user's licensed track (`sound.track: assets/music.mp3`, the picture follows its
-beats: `mv.py beats <file>` -> `sound.bpm`, `beat_offset`), a licensed stock track
+beats: `mv.py beats <file>` -> `sound.bpm`, `beat_offset`; `--drop-at 3.7 --length 60` finds the
+track's drops and the `sound.track_start` that lands one on the film's key frame: one brand film
+started its track at 17.8 s so the drop hit its key word), a licensed stock track
 (licensing.md), or a synthesized bed (`audio/music.py`): always available, never as good. Say
 so, and say it has not been heard (you cannot listen). No other generated sound or voice.
 
@@ -34,7 +36,12 @@ so, and say it has not been heard (you cannot listen). No other generated sound 
 3. **Ducking**: under a voice the bed sits ~10 dB lower and dips another `duck_db` (default 8)
    while the voice speaks, with slow attack/release so it breathes between phrases.
 4. **SFX** (`audio/sfx.py`): timeline events at their frame, aligned to their perceptual hit,
-   through `sfx_eq` (no sub flood). Under a voice they step back 4 dB.
+   through `sfx_eq` (no sub flood). Under a voice they step back 4 dB. Recorded sounds (Pixabay or
+   the user's, a row each in licenses/assets.yaml) through the kind `file`:
+   `s.sfx(t, "file", path="assets/sfx/stamp.mp3", seg=(0.5, 0.6), hit=0.55, rate=0.9, gain_db=-4)`;
+   vary `rate` on repeats. Find each file's hit and usable cut first (its loudness per 0.1 s).
+   One brand film used five files (stamp, marker, paper, keys, one thud) on 44 events, and the
+   user called the result very organic.
 5. **Mix and master** (`audio/master.py`): EBU R128 to `sound.loudness` (default -14 LUFS),
    true-peak limiter at `sound.true_peak` (default -1 dBTP), checked with ffmpeg ebur128.
 6. **Outputs**: out/audio/voice.wav (if any), music.wav, sfx.wav (stems at master gain),
@@ -47,9 +54,10 @@ covers the first 1M characters a month, then US$30 per 1M (checked 2026-11-19; a
 about 1,000 characters). 30 voices, the same names in every supported language (50+ locales,
 English and Ukrainian among them).
 
-**The user picks the voice.** There is no default: point the user to Google's list with a sample
-of every voice (https://docs.cloud.google.com/text-to-speech/docs/chirp3-hd) and write the name
-they choose to brief.yaml `tts_voice` (e.g. `Kore`). `$MV tts` stops until a voice is set.
+**The user picks the voice.** There is no default: run an audition (step 0 below) or point the
+user to Google's list with a sample of every voice
+(https://docs.cloud.google.com/text-to-speech/docs/chirp3-hd), and write the name they choose to
+brief.yaml `tts_voice` (e.g. `Kore`). `$MV tts` stops until a voice is set.
 Trying another voice costs only the script's characters again; the old takes are kept, so
 going back is free. For a language other than en or uk, set `tts_lang` to its locale (`de-DE`).
 
@@ -63,6 +71,13 @@ going back is free. For a language other than en or uk, set `tts_lang` to its lo
    `secrets/google-tts-key.txt` in a folder above the projects (or `$MV_TTS_SECRETS` pointing at
    its folder). Keep `secrets/` out of git and out of shared folders.
 
+**Per film:**
+0. **Voice audition first** (stage 1, before the script is timed): `mv.py tts <dir> --audition
+   Puck,Charon,Orus,Algenib,Iapetus,Alnilam,Kore` reads the film's first, longest and last phrase
+   in each voice -> `out/audio/audition/*.mp3` with a brightness hint (spectral centroid; Puck is
+   the brightest of these). The user picks by ear; set brief.yaml `tts_voice`. A voice that suits
+   one film can sound too bright on the next, so audition per film. A voice changed after the
+   animatic moves every timing.
 1. **Script first** (stage 1): brief.yaml `voice_script`, one item per phrase, `at` = the second
    where the speech starts, on the beat list. `text` is the line, `say` how it is spoken when it
    differs. What the ear test showed: spell letters with hyphens ("A-C-H"), use an ellipsis for
@@ -143,6 +158,21 @@ kick on every accent.
 `scene.energy` 0..1: < 0.35 pad and bass only; 0.35-0.5 adds arps/keys; >= 0.5 adds the pulse;
 >= 0.65 adds claps/denser arps. Shape the energy curve like a story: intro 0.3, build 0.5-0.6,
 peak 0.8-1.0 on the key message, outro 0.3-0.4.
+
+## The mix
+
+- Never let hits come out of silence: a quiet bed under the whole film, hits 6-10 dB above it.
+- Loudness range under 8 LU; a loud hit once or twice.
+- Sounds of the film's world, not abstract beeps: a car passing, a door, an engine, a dash
+  chime, paper, a camera shutter, as long as the story lives there. Viewers mocked a beep on
+  every event as a toy sound; an earlier cut of the same film, with car sounds on the key
+  moments, worked.
+  Keep the sound design, cut the generic UI clicks. Each kind of event has its own sound,
+  repeats vary in pitch and filter. Cut the harsh 3-5 kHz area.
+- Sound on transitions and key moments, not on every event.
+- "The voice leads" needs a voice file in `assets/`: the user's recording or `$MV tts`. Without
+  one, time the text to the bed.
+- You cannot listen: say the sound is generated and must be checked by ear.
 
 ## Sync rules
 

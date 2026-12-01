@@ -630,3 +630,56 @@ def takes_reel(root, n, out_path, gap=1.0):
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     write_wav(out_path, np.stack([x, x], axis=1))
     return marks
+
+
+# ----------------------------------------------------------------------------- audition
+
+def audition(root, voices, lines=None, log=print):
+    """Pick the voice by ear before the script is timed (on a brand film the first voice read as too
+    bright; the user picked another out of eight). Every voice reads the same lines
+    of THIS film (default: the first, the longest and the last phrase); writes
+    out/audio/audition/NN_<voice>.mp3 and returns [(voice, path, seconds, centroid_hz, air_pct)].
+    The spectral centroid and the share above 4 kHz are a brightness hint only: the choice is by ear.
+    Nothing in the project changes; the voice is set in brief.yaml `tts_voice` after the pick."""
+    sdir = find_secrets(root)
+    if not sdir:
+        raise TTSError("no secrets/ folder with google-tts-key.txt above the project")
+    key = _read_key(sdir)
+    phrases = plan(root)
+    if lines:
+        pick = [p for p in phrases if p["n"] in set(int(x) for x in lines)]
+    else:
+        longest = max(phrases, key=lambda p: p["chars"])
+        pick = [phrases[0]] + ([longest] if longest is not phrases[0] else []) + \
+               ([phrases[-1]] if phrases[-1] is not longest and len(phrases) > 1 else [])
+    lang = phrases[0]["lang"]
+    out_dir = os.path.join(root, "out", "audio", "audition")
+    os.makedirs(out_dir, exist_ok=True)
+    chars, rows = 0, []
+    for i, v in enumerate(voices, 1):
+        vname = voice_name(lang, v)
+        parts = []
+        for ph in pick:
+            body = {"input": {"text": ph["say"]}, "voice": {"languageCode": lang, "name": vname},
+                    "audioConfig": {"audioEncoding": "LINEAR16", "sampleRateHertz": SR, "speakingRate": ph["rate"]}}
+            x = np.frombuffer(_post(key, body), np.int16).astype(np.float64) / 32768.0
+            chars += len(ph["say"])
+            parts += [clean(x)[0], np.zeros(int(0.7 * SR))]
+        a = np.concatenate(parts)
+        spec = np.abs(np.fft.rfft(a * np.hanning(len(a))))
+        f = np.fft.rfftfreq(len(a), 1.0 / SR)
+        cen = float((f * spec).sum() / max(1e-9, spec.sum()))
+        air = float(spec[f > 4000].sum() / max(1e-9, spec.sum()) * 100)
+        tmpd = tempfile.mkdtemp()                    # the wav stays out of the project (mounted folders refuse deletes)
+        wav = os.path.join(tmpd, f"{i:02d}_{v}.wav")
+        write_wav(wav, np.stack([a, a], axis=1))
+        mp3 = os.path.join(out_dir, f"{i:02d}_{v}.mp3")
+        r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", wav, "-ac", "1", "-c:a", "libmp3lame", "-b:a", "192k", mp3])
+        if r.returncode != 0:
+            mp3 = os.path.join(out_dir, f"{i:02d}_{v}.wav")
+            shutil.copy(wav, mp3)
+        shutil.rmtree(tmpd, ignore_errors=True)
+        rows.append((v, mp3, round(len(a) / SR, 1), round(cen), round(air, 1)))
+        log(f"[tts] audition {v}: {len(a) / SR:.1f} s, centroid {cen:.0f} Hz, {air:.1f}% above 4 kHz -> {mp3}")
+    _add_usage(sdir, chars)
+    return rows

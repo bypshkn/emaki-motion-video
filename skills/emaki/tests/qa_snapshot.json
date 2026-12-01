@@ -1,0 +1,25 @@
+{
+ "space_demo": [
+  "WARN look",
+  "WARN music",
+  "WARN type_scale"
+ ],
+ "ui_demo": [
+  "WARN music"
+ ],
+ "handoff_demo": [
+  "FAIL choreography",
+  "WARN choreography",
+  "WARN dynamics",
+  "WARN easing",
+  "WARN look",
+  "WARN music",
+  "WARN type_scale"
+ ],
+ "light_demo": [
+  "WARN choreography",
+  "WARN dynamics",
+  "WARN music",
+  "WARN type_scale"
+ ]
+}

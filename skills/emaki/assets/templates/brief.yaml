@@ -1,4 +1,5 @@
 # Stage 0 brief. Fill from the user's request; anything decided without the user -> [ASSUMPTION] in `assumptions`.
+type: motion              # motion (craft promo / explainer) | viral (reel: hook, pushed look) | demo (product demo drawn in code); motion.md "Film types"
 topic: ""                 # what the video is about
 goal: ""                  # what the viewer should feel / do afterwards
 audience: ""              # who watches

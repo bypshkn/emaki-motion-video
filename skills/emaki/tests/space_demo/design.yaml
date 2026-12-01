@@ -57,3 +57,6 @@ sound:
   key: "D minor"
   loudness: -14
   why: "test"
+dynamics:
+  hit_interval: 4.0
+  why: "a technique demo: one move to study for 8 s, not a film with a beat to land (QA dynamics FAILs a motion film under half its hits since 2026-11-27)"

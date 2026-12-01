@@ -1,0 +1,8 @@
+# Test fixture for the hand-off helpers (not a client brief).
+topic: Hand-off demo
+type: motion
+duration: 6.0
+format: "16:9"
+language: en
+output: mp4
+texts: []

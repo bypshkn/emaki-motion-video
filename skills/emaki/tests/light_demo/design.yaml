@@ -17,6 +17,7 @@ palette:
   muted:    {value: "#8A94A6", why: "labels"}
   accent:   {value: "#3B82F6", why: "one saturated blue"}
   accent_2: {value: "#22D3EE", why: "cyan end of the light gradient"}
+  accent_3: {value: "#7C3AED", why: "violet glow of the third light (used in video.py; declared so QA palette knows it)"}
 type:
   scale: {base: 0.03, ratio: 1.333, why: "test"}
   roles:
@@ -50,3 +51,6 @@ sound:
   key: "A minor"
   loudness: -14
   why: "test"
+dynamics:
+  hit_interval: 4.0
+  why: "a technique demo: one move to study for 8 s, not a film with a beat to land (QA dynamics FAILs a motion film under half its hits since 2026-11-27)"

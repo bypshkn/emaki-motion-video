@@ -42,7 +42,7 @@ motion:
     emphasis: out_back(1.2)
     transition: in_out_quart
   durations: {micro: 0.15, short: 0.35, medium: 0.6, long: 1.2}
-  stagger: 0.05
+  stagger: [0.05, out_cubic]
   transitions: [cut, push, wipe]
   why: "Data grows with confident deceleration; one small overshoot is allowed on the hero number only"
 fx:

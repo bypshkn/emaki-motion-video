@@ -37,7 +37,9 @@ transitions. That is exactly the slideshow. Build the video the other way round:
 4. **Camera paths, and cuts between setups of the same world.** `travel` between ideas, `glide`
    while reading, `frame_on` when a group grows, `follow` on a moving carrier. A hard cut to a new
    camera setup (`camera.shot`, section 2b) is allowed on a beat: the world stays, only the
-   camera changes. A cut to an empty frame or to a new layout is still the slideshow.
+   camera changes. A cut to an empty frame or to a new layout is still the slideshow. One
+   exception: a transformation that cannot be made clean (it half-fills the frame,
+   jumps back, stutters) is replaced by a hard cut on the beat.
 5. **UI big and partial.** A `Card` or `Window` is larger than the frame; the camera
    `frame_on`s two or three fields at a time and follows the `Cursor`.
 6. **Visibility windows.** Give every layer `start`/`end` around the moments it can be seen, so
@@ -49,8 +51,9 @@ transitions. That is exactly the slideshow. Build the video the other way round:
 
 ## 0. Choreography: the rules QA enforces
 
-These rules are binary and measured from the scene graph (`qa.py check_choreography`,
-`mv.py timeline` draws the map).
+Rules 1-7 are binary and measured from the scene graph (`qa.py check_choreography`,
+`scale_zero`, `ui_timing`; `mv.py timeline` draws the map). Nothing checks rules 8-10: they are
+yours to keep.
 
 What you will do by default, and must not:
 - every element enters (rise or fade) and then sits; the camera glides over finished layouts;
@@ -70,27 +73,50 @@ The rules:
 3. **No dead holds.** Something on screen animates at least every `dynamics.max_hold` seconds
    (calm 1.4, medium 0.9, fast 0.6); a camera glide or zoom alone does not count, a cut to a new
    setup, an arc, a crane or a dolly zoom does (they change the perspective of everything in
-   frame). The closing hold may run to 1.5 s. QA WARNs above the target and FAILs above twice the target.
+   frame). QA lets the closing hold run to 1.5 s, but the end card should still keep moving
+   (section 6). QA WARNs above the target and FAILs above twice the target.
 4. **Overlap, not sequence.** The next action starts while the previous one is still moving
-   (30-60 % into it). Children trail their parent by 0.05-0.15 s. Total stagger of a group stays
-   under 0.5 s whatever the count.
-5. **Entrances by role.** Lead, support and detail enter differently; no more than three
-   elements of a scene share one entrance (QA WARNs at four). Starts at scale >= 0.6, never 0.
+   (30-60 % into it). Children trail their parent by 0.05-0.15 s (in a demo: one entrance per
+   container, section 6d). Total stagger of a group stays under 0.5 s whatever the count (demo:
+   0.3 s; QA WARNs). Gaps are not equal: they shrink or follow a curve (`stagger=(0.06,
+   "out_cubic")`), the order follows importance, and a long list stops waiting after the sixth
+   item. Equal gaps on four or more move like a metronome (QA WARNs in motion and viral films;
+   a demo is held to the 0.3 s budget instead). The engine's default stagger is already eased.
+5. **Entrances by role.** Cast every moving element before timing it: **lead** (the one thing to
+   notice: moves first, travels furthest, stays longest), **support** (follows, smaller and
+   shorter moves), **decoration** (pills, badges, dividers: fades in place, no travel), **static**
+   (everything else, including a container whose content moves). Two leads in one moment is a
+   hierarchy problem; motion cannot fix it, change the layout. No more than three elements of a
+   scene share one entrance (QA WARNs at four). Starts at scale >= 0.6, never 0 (QA
+   `scale_zero`; the engine defaults are 0.85, text `pop` 0.6).
 6. **Speed contrast.** Fast hits 0.15-0.3 s, standard 0.4-0.6 s, slow builds 0.8-1.5 s. The
    slowest action is at least 3x the fastest (QA WARNs under 2.5x).
 7. **Curves by job.** Enter `out_*`, exit `in_*`, moves between two rests `in_out_*`. Exits take
    65-75 % of the entrance time. One curve on at most 60 % of the moves (QA WARNs above).
+   Interface components (buttons, menus, toasts, windows) are the exception: they also leave
+   with `out_*`, the way real UI does. Graphics never collapse to 0 with `in_back`.
 8. **Exits with intent.** Things leave by doing something: fly to the next position, collapse
    into a dot that becomes the next lead, get pushed by the incoming element, wipe off. Leaving
-   them behind while the camera travels away is allowed for the background only.
+   them behind while the camera travels away is allowed for the background only. When a group
+   closes, everything leaves at once: no reverse stagger.
 9. **Anticipation and settle** (energetic and playful looks): a 10-20 % counter-move 0.1-0.2 s
-   before a big move; a small overshoot (5-15 %) on landing. Premium and calm looks: no overshoot.
+   before a big move; a small overshoot on landing. How much: interface components none
+   (`spring:ui`), except in a playful viral reel (`spring:playful`, 4.7 %, at most); premium and
+   calm looks none; graphics in a playful viral reel 5-15 % (`spring(bounce=0.4)` ≈ 9 %,
+   `spring(bounce=0.45)` ≈ 13 %). Springs are written by bounce: stiffness and mass alone
+   change nothing in this engine (api.md).
+10. **Accents land with the lead.** Sparks, motion lines and the pulse around an icon finish in the
+    last ~20 % of the lead's move (0.7-0.9 of its time), the most important first, the rest ~40 ms
+    behind. They hook onto the cause (the click, the impact), not onto the approach.
 
 Sources: HyperFrames motion principles (ease and speed variety, exits faster than entrances,
 total stagger under 0.5 s), LottieFiles motion-design (layers, stagger totals, anticipation
-10-20 %), design-motion-principles (uniform entrances flagged at four, never scale from 0).
+10-20 %), design-motion-principles (uniform entrances flagged at four, never scale from 0),
+Emil Kowalski's skills, MIT (roles, non-uniform stagger, accents, exits at once, interface
+timings).
 
 ## Contents
+Film types (motion | viral | demo)
 00. One shot: how to build it with the engine
 0. Choreography: the rules QA enforces
 1. Dynamics targets (design.yaml `dynamics`)
@@ -100,11 +126,31 @@ total stagger under 0.5 s), LottieFiles motion-design (layers, stagger totals, a
 4. Technique catalogue -> engine calls
 5. Tempo: calm is not static
 6. Structure, reading time and hooks
-6b. A first-time viewer must understand it: voice, text by pace, where to look
+6b. A first-time viewer must understand it: voice, text by pace, where to look, the meaning
+    table, a key frame settles
+6c. Our own copy: the hook line and AI tells
+6d. Recreated interface: it moves like the real product
+6e. Flicker: the safe pattern first
 7. Easing character
 8. Sound and picture
 9. Data and explanation
-10. Checklist before preview
+
+## Film types (brief.yaml `type`)
+
+One engine, one pipeline, three kinds of film. The type is set at stage 0 and changes the rules
+that differ:
+- **motion** (default): a promo or explainer built on craft: one continuous shot, light, space,
+  camera. Everything in this file applies.
+- **viral**: a reel that must stop the thumb and hold it to the end: 9:16, short, the hook line
+  (6c) is mandatory, the look is pushed (light, big type), `kinetic` pace is common, a playful
+  look may bounce more (rule 9). Arc: hook 1-2 s (the problem felt by 1 s, named by 2 s), the
+  turn on a strong beat, the promise repeats the hook's word, a lockup of 3-5 s.
+- **demo**: a product demo, prototype or walkthrough drawn in code: clarity first, calm `read`
+  pace, the interface moves like the real product (6d, QA `ui_timing`). Arc: a cold open on the
+  finished result for 2-4 s, then the chapters. One entrance per
+  container, lists cascade within 0.3 s, no bounce; QA allows more stillness while the viewer
+  reads the interface (qa.md, dynamics). The interface is redrawn as vectors even when the product
+  is live. Editing a real screen recording (a UAT or onboarding guide) is not this skill.
 
 ## 1. Dynamics targets
 
@@ -123,8 +169,8 @@ Defaults by tempo when absent: calm 1.6 s / 2.0 s / 25% / hold 1.4 s; medium 1.0
 From a video reference, take the numbers from `mv.py analyze-ref` and loosen them for calmer
 briefs. Reference values: r01 neon tech 1.2% frozen, longest 1.3 s; r02 editorial 0%; r03 clean
 explainer 5%, 0.5 s; r04 dark gradient 3%, 0.9 s.
-How QA measures (analyze.py, 15 fps, 160 px): a frame is frozen when under 0.05% of its pixels
-change; only freezes of 0.33 s or more count. Frozen share and longest freeze FAIL when far off
+How QA measures (analyze.py, 15 fps, 160 px, grain filtered out first): a frame is frozen when
+under 0.05% of its pixels change; only freezes of 0.33 s or more count. Frozen share and longest freeze FAIL when far off
 target; big hits only WARN. Do not game it: the contact-sheet review judges whether the motion
 means something.
 
@@ -333,8 +379,8 @@ what's going on". The builder knows the story; the viewer sees it once, on a pho
 
 1. **The film in one sentence** at the top of the storyboard: what a stranger must get (what it
    is, who it is from, what to do). Every beat row says what the viewer must understand there.
-2. **Voice for promos and explainers.** Ask at stage 0 (`brief.voice`): the user's recording, or
-   a voice file the user provides. With a voice, write the voice-over script first; the screen
+2. **Voice for promos and explainers.** Ask at stage 0 (`brief.voice`): the user's recording or a voice file they
+   provide (`user` / `file`), a generated library voice (`tts`, sound.md), or none. With a voice, write the voice-over script first; the screen
    shows its key words, timed to it (`$MV voice`). Without a voice, the text carries the story
    alone: say so in the storyboard and keep `text_pace: read`.
 3. **Text by pace** (`dynamics.text_pace`):
@@ -352,9 +398,29 @@ what's going on". The builder knows the story; the viewer sees it once, on a pho
    else moves. Hard cuts land the new word where the old one was.
 5. **Sound tells the story too**: sounds of the film's world on key moments (sound.md), not a
    beep on every event. A synthesized bed cannot explain anything; a voice can.
-6. **The first-time viewer check** (critic.md item 18): a separate subagent sees only the preview
+6. **The first-time viewer check** (critic.md): a separate subagent sees only the preview
    frames and the sound plan, no brief, and writes what the film is about, who it is from and
-   what it asks. A mismatch with `brief.goal` is a NO and goes back to the storyboard.
+   what it asks. A mismatch with `brief.goal` goes into the gate notes with the change you
+   propose; the user decides.
+7. **The meaning table** (stage 1, before any picture). Why: on one brand film viewers could not
+   tell whether two big numbers were real or invented, and a scene titled with a year needed
+   explaining (who pays whom); three voice lines were rewritten after the animation. One row per
+   voice line or on-screen claim, in the storyboard:
+
+   | line | the frame shows | whose / source | why the viewer cares | settles for |
+   |---|---|---|---|---|
+   | One app, 40 checks before every release | an app icon -> a grid of 40 cells, ticks fill it | the client's release notes | a release no longer waits a day for QA | 1.0 s |
+
+   A row with an empty cell is rewritten before the animatic: a number with no owner, a period
+   with no subject ("2014-2023" of what?), a picture with no reason. The first-time viewer reads
+   the table and the voice script (2 minutes) before the first frame is drawn; a question it asks
+   there costs a line, after the animatic it costs a round.
+8. **A key frame settles.** A frame that carries the point (the hook, a number, a diagram, the
+   payoff) holds still long enough to be read after its last element lands: how long depends on the
+   film, but none at all reads as "too fast, I couldn't read it". Plan it in the voice: 0.4-1 s
+   between phrases, a longer gap after a line whose picture must be read. QA `settle` warns when
+   the frame keeps changing until the cut (design.yaml `dynamics.settle`, default 0.8 s, viral
+   0.5 s).
 
 ## 6. Structure, reading time and hooks
 
@@ -363,8 +429,120 @@ what's going on". The builder knows the story; the viewer sees it once, on a pho
   per spoken word) is checked as one phrase across its words.
 - One idea per beat of the continuous shot, 2-4 s each, joined by camera travel or a
   transformation of the carrier. Not one idea per scene.
-- Payoff: the last 1.5-2 s may calm down (a final word, a logo, a CTA): logo from the previous
-  shapes (blobs converge, a line closes into the mark), then a held, gently gliding end frame.
+- Payoff: the energy does not drop at the end: the last third moves at least as much
+  as the middle. The logo is built from the previous shapes (blobs converge, a line closes into
+  the mark) and lands with an action and a hit, not as a still lockup; the end card keeps moving.
+- The hook line (the first words the viewer reads or hears) is written by section 6c.
+
+## 6c. Our own copy: the hook line and AI tells
+
+Applies to every line we write: on-screen text with `src="invented"`, the voice-over script we
+draft, the end line. The user's and the client's texts stay verbatim (stage 0) and are never
+rewritten here. If the brief already gives the first line, that line is the hook: skip to the
+AI-tells check for our other lines.
+
+Sources: collected hook-writing techniques and notes on AI-text tells, adapted to film: the hook
+is the first line together with the first frame (section 6: it already moves within 0.3 s).
+
+**The hook line** (stage 1, before the beat list):
+1. Weigh 12 candidates in your reasoning (not in the storyboard), in the film's language (written
+   in it, not translated). A spoken hook takes up to 9 words; on screen the pace limit wins
+   (`read`: up to 7 words; `kinetic`: split one or two words per beat). The first 2-3 words break
+   the expected opening: no "Introducing", "Meet" or their equivalents in the film's language, no
+   greeting, no brand name first, no "Tired of...?" question.
+2. Spread them over four mechanics, at least two candidates each where the brief allows:
+   - **number -> result**: an action and its measured result, said as a fact, not a promise
+     ("Reports in 3 minutes instead of 3 days" is a fact; "Reports will get faster" is a promise).
+     Numbers come only from the brief or the client's data. No real number: skip this mechanic,
+     never invent one.
+   - **belief vs fact**: a common belief and the fact that breaks it. It names a real belief and a
+     checkable fact; an abstract reframe without a fact is the AI tell below.
+   - **a case**: someone did X and got Y in Z days. Only a real case from the brief.
+   - **the cost of a mistake**: "you lose X if you do Y": the hidden price of the old way.
+3. **Reduction**, also in your reasoning. Take the 3 strongest. For each, try 5 versions, each
+   shorter and harder than the one before. Keep a version only if it beats its parent; otherwise the parent stays.
+4. **Fit the first frame.** The line and the first image say the same thing. The line works
+   muted (on screen) and without the picture (in the voice).
+5. **Storyboard**: only the chosen hook and two runners-up, each with its mechanic, all
+   `[DEMO COPY]` (section "Hook line" of the template); no candidate table, no reduction log. The
+   user picks one at gate 1.
+6. **A/B openings**, only when the user asks (ads, reels tests): from the 3 best, 15 new hooks
+   that keep the mechanic and change the context, the numbers (from the brief) and the wording.
+   Agree how many openings get built: each one is its own first beat on the same film.
+
+**AI tells.** Check every line we write (screen, voice, end card) and rewrite a line that has:
+- **The reframe "not X, but Y"**: "it's not about X, it's about Y", "not just X, but Y", "more
+  than just", and the same turns in the film's language. Say what it is, directly, with the
+  fact.
+- **A stack of short parallel fragments** for drama: "No limits. No compromises. No effort.",
+  "No limits. No excuses. Just results." One real sentence split over kinetic beats is fine; a
+  run of fragments with no claim is not.
+- **Promise words with nothing behind them** (our own list, extend it when the user flags a
+  line): revolutionary, seamless, next level, unlock, elevate, game-changer, cutting-edge,
+  world-class, effortless, innovative, incredible, and their equivalents in the film's language.
+  A claim needs a number, a name or something the frame shows.
+
+`$MV copy <dir>` checks our lines in the storyboard (the hook line, the voice-over script and the
+end card sections, `[DEMO COPY]` cells of the beat list) and brief.yaml `voice_script` at stage 1,
+and says how many lines it read (zero read is not a pass); QA `copy` checks the built film. Both WARN: rewrite the line or
+write in the storyboard why it stays. A voice-over script over ~60 words of ours also goes
+through a humanizer skill when one is installed (our lines only).
+
+## 6d. Recreated interface: it moves like the real product
+
+For every film that shows a product UI; in a demo (`type: demo`) these are the rules, and QA
+`ui_timing` checks the timings. Numbers are from real products (Emil Kowalski's skills, Apple);
+the engine components already use them (api.md, UI kit).
+
+| element | how it moves | engine |
+|---|---|---|
+| button press | to 0.95 in 0.07 s, back in 0.14 s, no bounce; lands on the click frame | `Button.press`, `Cursor.click(t, target=btn)` |
+| dropdown, popover | grows from its trigger, 0.95 -> 1 + fade, 0.2 s, `out_quint`; closes faster | `Menu(origin=...)` |
+| tooltip | 0.97 -> 1, 0.125 s | `Tooltip.open` |
+| modal | 0.96 -> 1 in the centre, 0.25 s, backdrop on the same timing | `Modal` |
+| bottom sheet | from its own height, 0.5 s, `drawer` curve | `Drawer` |
+| toast | from its edge, 0.4 s; holds long enough to read; leaves by the same edge | `Toast.open` |
+| view swap in a container | old out in 0.09 s, new 0.96 -> 1 starts just before, 2 px blur masks the overlap | `swap_views` |
+
+1. **The film is a little louder than the product.** The viewer watches once, on a phone, often
+   muted, so the press is slightly deeper (0.95, not 0.97) and the cursor rests on its target a
+   beat before the click (with a hover highlight where the component has one, e.g. `Menu.hover`):
+   in a film that pause leads the eye. Everything else keeps real timings: an
+   interface that moves slower than a real one looks fake. When a micro-move is the point of the
+   beat, slow it down on purpose and say so in the storyboard.
+2. **One entrance per container.** The window, card or sheet enters; its content is already there.
+   No container entrance plus a stagger of its rows.
+3. **Lists cascade within 0.3 s** (motion and viral films keep 0.5 s).
+4. **A removed item frees its space at once.** Its neighbours slide into the gap while it fades,
+   not after.
+5. **A repeat skips the build-up.** The second time the same action appears in the film, it runs
+   shorter: the viewer already knows it.
+6. **Direction follows meaning.** Forward moves content to the left (the new step comes from the
+   right), back moves it to the right. Something that came in from the right leaves to the right.
+7. **Believable data.** Product-shaped names, numbers and dates; plural forms right for the copy's
+   language (Ukrainian and other Slavic languages have three), money in the currency of the copy's
+   market; tabular figures for numbers that change (`Counter`). Copy from the brief stays verbatim;
+   invented values are `[DEMO COPY]`.
+
+## 6e. Flicker: the safe pattern first
+
+QA `flicker` FAILs a final where tiles of the picture jump back and forth. On one brand film
+about a dozen fix loops went to the same few causes. Write the safe version first:
+
+| Flickers | Write instead |
+|---|---|
+| A fast pan or zoom over dense text, code, a grid, brick courses (a grating) | a hard cut between framings, or the whole layout in one frame; `P.blur_window` only if the move must stay |
+| A rolling counter (digits change every frame) | `Counter(..., step=0.17)`: steps of 5 frames, a small pulse on the last value |
+| A spinning hand or wheel (wagon-wheel) | `P.blur_window` over the spin, or fewer turns |
+| A dark flash between two light frames (0.3 s on ink between paper) | stay on one ground; the hit comes from type, not from the field |
+| A block flying out of frame fast | a hard cut on the word; the departure as a pen arrow or a stamp |
+| A plate or shadow sliding into register | the plate cut on in register |
+| Bricks or tiles dropping in while the camera moves | cut on in place, no drop |
+| A glint swept letter by letter, fast | one slow linear sweep (0.8 s), staggered by position |
+
+Also a Python trap that looked like a render bug: a `drive(lambda t: ...)` that reads `ox`, `oy` or
+any name the next scene reassigns draws with the LAST value (the bar fill vanished). Bind values
+as default arguments: `lambda t, x0=ox: ...` (api.md, "Late binding").
 
 ## 7. Easing character
 
@@ -373,8 +551,15 @@ what's going on". The builder knows the story; the viewer sees it once, on a pho
 | premium, calm | out_expo / out_quart | in_out_quart | out_quint |
 | precise, technical | out_quint | in_out_cubic | out_back(1.2) |
 | energetic, creator | out_expo (short) | in_out_expo | out_back(1.6) |
-| playful | spring:wobbly | in_out_back | spring(260,14) |
+| playful | spring(bounce=0.4) | in_out_back | spring(bounce=0.45) |
 | mechanical / retro | linear / steps(n) | hold | linear |
+| interface (any look) | out_quint | ui_in_out | spring:ui |
+
+Overshoot by film type (rule 9): interface components never bounce (`spring:ui`, `out_quint`),
+except in a playful viral reel, where `spring:playful` (4.7 %) is the most; premium and calm
+motion films 0; graphics in a playful viral reel 5-15 %. Old preset names still work but promise
+more than they do: `spring:wobbly` overshoots 21 %, `spring:gentle` 7 %, `spring:slow` is not
+slower, only without bounce (api.md).
 
 ## 8. Sound and picture
 
@@ -393,22 +578,3 @@ what's going on". The builder knows the story; the viewer sees it once, on a pho
 - Diagrams: nodes appear where a `Comet` arrives; the camera travels along the connectors
   (r04 line travel) instead of showing the whole diagram at once.
 - Never leave a finished chart frozen: glide, tick a secondary value, or travel to the next point.
-
-## 10. Checklist before preview
-
-- [ ] the video is one scene (two at most, for a change of world); ideas sit on one canvas
-- [ ] `mv.py timeline` shows a second (blue) bar on every lead element and no red holds
-- [ ] each idea change is a hand-off: name the element that carries over or transforms
-- [ ] entrances differ by role; speeds contrast (slowest >= 3x fastest); curves by job
-- [ ] every held shot glides one way; ideas are joined by travel or a morph; no wobble
-- [ ] something moves during every hold
-- [ ] what carries the edit is decided (voice / music / bed); hits follow it
-- [ ] SFX only on transitions and key moments
-- [ ] transitions are moves (travel, whip, morph, sweep, bloom, zoom-through), not fades
-- [ ] a lead element guides the eye
-- [ ] every frame works as a finished layout (grid, one accent, small print at the edges)
-- [ ] every frame has a light logic (art_direction.md 5b): key light, real dark and light, soft shadows
-- [ ] key frames have three depth planes and a set (floor, haze, light, dust); the camera changes
-      size every 2-4 s and stays within 15 degrees of head-on, cuts land on beats (section 2b);
-      QA `space` and `oblique` pass
-- [ ] dynamics targets set; QA `dynamics` and `camera` pass

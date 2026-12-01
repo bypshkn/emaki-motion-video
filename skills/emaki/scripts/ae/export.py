@@ -22,7 +22,7 @@ import numpy as np
 
 from engine.core import (Group, Layer, Prop, Scene, color, skia, Blur, DropShadow, Glow, Ctx, CURRENT)
 from engine.easing import Ease
-from engine.layers.text import Text, TextOnPath, DynamicText, parse_markup
+from engine.layers.text import Text, TextOnPath, DynamicText, parse_markup, S0_DEFAULT
 from engine.layers.shape import Shape, Rect, Ellipse, Polygon, Star, Line, Arc, PathShape, Morph
 from engine.layers.fill import Solid, Linear, Radial, Conic, Noise, Pattern, Background
 from engine.layers.image import Image, Svg
@@ -72,6 +72,9 @@ def js_ease(e):
         return f"mvBounce('{p['mode']}',u)"
     if t == "steps":
         return f"(u>=1?1:Math.floor(u*{p['n']})/{p['n']})"
+    if t == "log":            # log-scale zoom/scale (easing.log_ease): equal ratios in equal times
+        r = p["r"]
+        return f"((Math.pow({r:g},{js_ease(p['base'])})-1)/({r:g}-1))"
     return "u"
 
 
@@ -455,7 +458,7 @@ class Exporter:
             elif m == "right":
                 props["position"] = [-dist, 0, 0]
             elif m in ("scale", "pop"):
-                s0 = a.params.get("s0", 0.0) * 100
+                s0 = a.params.get("s0", S0_DEFAULT[m]) * 100
                 props["scale"] = [s0, s0, 100]
             elif m == "blur":
                 sg = a.params.get("sigma", 0.25 * sz)
@@ -472,7 +475,8 @@ class Exporter:
             based = {"char": 1, "word": 3, "line": 4}[a.by]
             d["animators"].append({"name": f"Reveal {m}", "props": props, "based_on": based,
                                    "anchor_group": a.by == "char",
-                                   "amount_expr": self._sel_expr(ranks, a.t0 + t_off, a.stagger, a.dur, a.ease, a.direction)})
+                                   "amount_expr": self._sel_expr(ranks, a.t0 + t_off, a.stagger, a.dur, a.ease, a.direction,
+                                                                 a.delays(n_units) if getattr(a.stagger_spec, "ease", None) else None)})
         if l.typer:
             ty = l.typer
             shown = f"Math.floor((time - {ty['t0'] + t_off:.5f}) * {ty['cps']:g} + 1e-6)"
@@ -493,12 +497,17 @@ class Exporter:
             d["stroke"] = {"color": rgb(l.stroke.get("color", "text")), "width": l.stroke.get("width", 2)}
         return [d]
 
-    def _sel_expr(self, ranks, t0, stagger, dur, e, direction):
+    def _sel_expr(self, ranks, t0, stagger, dur, e, direction, delays=None):
         r = "var R=[" + ",".join(str(x) for x in ranks) + "]; var i = R[Math.min(textIndex, R.length) - 1];" if ranks != list(range(len(ranks))) else "var i = textIndex - 1;"
-        if dur <= 1e-6:
-            core = f"var p = time >= {t0:.5f} + i*{stagger:g} ? 1 : 0;"
+        if delays:
+            # eased stagger (stagger=(step, "ease")): one delay per rank, baked into the expression
+            r += " var D=[" + ",".join(f"{x:.5f}" for x in delays) + "]; var dl = D[Math.max(0, Math.min(i, D.length - 1))];"
         else:
-            core = f"var u = (time - {t0:.5f} - i*{stagger:g}) / {dur:g}; u = Math.max(0, Math.min(1, u)); var p = {js_ease(e)};"
+            r += f" var dl = i*{stagger:g};"
+        if dur <= 1e-6:
+            core = f"var p = time >= {t0:.5f} + dl ? 1 : 0;"
+        else:
+            core = f"var u = (time - {t0:.5f} - dl) / {dur:g}; u = Math.max(0, Math.min(1, u)); var p = {js_ease(e)};"
         amt = "100*(1-p)" if direction == "in" else "100*p"
         return JS_EASE_LIB + r + core + f" var a = {amt}; [a, a, a];"
 

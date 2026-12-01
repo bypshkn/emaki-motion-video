@@ -83,8 +83,9 @@ With a video reference, run `mv.py analyze-ref` and take its numbers as the star
 
 - `tempo`: calm / medium / fast. Sets default durations.
 - `easing` per role: enter, exit, move, emphasis, transition. Character examples:
-  calm/premium -> `out_expo`, `in_out_quart`, no overshoot; energetic/playful -> `spring:wobbly`,
-  `out_back`; technical/precise -> `out_quint`, `in_out_cubic`; mechanical/retro -> `linear`,
+  calm/premium -> `out_expo`, `in_out_quart`, no overshoot; energetic/playful ->
+  `spring(bounce=0.4)`, `out_back` (5-15 % overshoot, never on interface components: motion.md
+  7); technical/precise -> `out_quint`, `in_out_cubic`; mechanical/retro -> `linear`,
   `steps(n)`, `hold`.
 - Transitions list: 2-4 kinds, used consistently.
 - `stagger`: 0.03-0.08 s; smaller for chars, larger for words/lines.
@@ -178,6 +179,9 @@ When the user gives a site, screenshots or a design system:
   `[DESIGN DECISION - not in source docs]` in its `why`.
 - If sources contradict each other (two different accent colours), flag it and ask before
   building.
+
+**No decoration in empty space**: empty space means the camera is too far away or the frame has
+no light; fix that, never fill it with props.
 
 ## 9. References
 

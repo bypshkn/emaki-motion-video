@@ -11,6 +11,9 @@
   mv.py strips <dir> [--at a,b] [--ref ID]    12 fps strips around the keyframes
   mv.py contact <dir> [--every 0.5] [--scale 0.5]
   mv.py qa <dir> [--video out/preview.mp4] [--final]
+  mv.py copy <dir>                            stage 1: AI tells in our own lines (storyboard hook line,
+                                              [DEMO COPY] copy cells, voice-over, end card; voice_script),
+                                              with the number of lines read per source; motion.md 6c
   mv.py email <dir> [--width 400] [--fps 20] [--dither]  inline GIF + 720p mp4 for an email (after `final`)
   mv.py licenses <dir>                        rights pack: stubs for unrecorded files in licenses/assets.yaml,
                                               license snapshots, licenses/README.md for the client
@@ -23,9 +26,19 @@
   mv.py tts <dir> [--dry-run] [--retake 2,4 [--count 2]] [--take 2=1] [--force]
                                               generated voice (Google Chirp 3 HD) from brief.yaml voice_script
                                               -> assets/voice.wav, data/words.json, data/voice_phrases.json
-  mv.py beats <music file>                    tempo + first beat of the user's track
+  mv.py tts <dir> --audition Puck,Charon,Algenib [--lines 1,7,13]
+                                              stage 1: every voice reads the same lines of THIS film ->
+                                              out/audio/audition/*.mp3 + a brightness hint; pick by ear
+  mv.py beats <music file> [--drop-at 3.7 --length 60] tempo + first beat of the user's track; --drop-at: the track's
+                                              drops and the sound.track_start that lands one on that second
+  mv.py viewer-frames <dir> [--every 2]       frames of out/preview.mp4 at 800 px, 2x2 sheets with times, for
+                                              the first-time viewer (the contact sheets are too small to judge size)
   mv.py analyze-ref <video> [--crop W:H:X:Y] [--skip s] [--detail a-b,c-d] [--id NAME]
                                               reference metrics (motion + sound) + sheets; --id files it in motion-lib
+  mv.py mark <dir> <stage> [note]             stopwatch: a stage starts (brief, concept, styleframes, draft,
+                                              viewer, wait, clean, critic, fix, sound, final, delivery)
+  mv.py timing <dir>                          minutes per stage, commands vs model, against the length budget
+  mv.py gate <dir> 1|2                        the gate package from the project files -> gate1.md / gate2.md
 
 Project layout: brief.yaml, design.yaml, storyboard.md, video.py (build() -> Project),
 fonts/, assets/, data/, engine_ext/, licenses/ (assets.yaml: source and license of every
@@ -37,6 +50,7 @@ for a project outside home it goes at most two levels up. Every command logs the
 import argparse
 import glob
 import json
+import math
 import os
 import shutil
 import sys
@@ -417,18 +431,10 @@ def cmd_preview(a):
                title=f"Preview contact sheet, every {every}s")
     log(f"[contact] {len(ts)} frames in {time.perf_counter() - t0:.1f}s -> " + ", ".join(cs))
     ffps = a.final_fps or P.fps
-    per_frame = render_s / max(1, n)
-    if a.estimate:
-        est = estimate_final(P, scale=1.0, fps=ffps)
-        log(f"[estimate] final {est['frames']} frames at 1080p: ~{est['estimate_s']:.0f}s "
-            f"({est['wall_per_frame_s']}s/frame wall, measured on {est['sample_frames']} sample frames, {est['workers']} workers)")
-    else:
-        # rough: a final frame (4x the pixels, 2x supersampling, bounded layers) costs ~2.5x a
-        # preview frame (measured on a 47.5 s product film: 0.028 s vs 0.064 s per frame)
-        rough = per_frame * (2.5 if a.ss <= 1 else 1.3) * P.duration * ffps
-        est = {"rough_s": round(rough), "preview_s_per_frame": round(per_frame, 3)}
-        log(f"[estimate] preview {per_frame:.2f}s/frame; final roughly ~{rough:.0f}s "
-            f"(run `mv.py estimate <dir>` for a measured number before the final)")
+    # measured on sample frames at final settings, blur sub-frames counted (2026-11-26: the old
+    # guess from the preview's own speed said 35 s for a 192 s final)
+    est = estimate_final(P, scale=1.0, fps=ffps, samples=24 if a.estimate else 12, cap_s=40 if a.estimate else 8)
+    log(estimate_line(est, a.dir))
     status, items, md = qa.run(a.dir, out, final=False, P=P)
     log(open(md, encoding="utf-8").read())
     timing_log(a.dir, {"kind": "preview", "frames": n, "fps": 15, "size": [P.W // 2, P.H // 2], "ss": a.ss,
@@ -490,7 +496,9 @@ def cmd_styleframes(a):
         p = os.path.join(od, f"frame_{t:06.2f}.png")
         Image.fromarray(img).save(p)
         paths.append(p)
-    sh = sheet(list(zip([t for t, _ in moments], frames)), os.path.join(a.dir, "out", "styleframes.png"),
+    # --times is a check of single moments: it must not overwrite the gate 1 sheet (2026-11-26)
+    name = "styleframes_check.png" if a.times else "styleframes.png"
+    sh = sheet(list(zip([t for t, _ in moments], frames)), os.path.join(a.dir, "out", name),
                captions=[c for _, c in moments], title="Style frames (final quality)", cols=min(2, len(frames)))
     log(f"[styleframes] {len(frames)} frames in {time.perf_counter() - t0:.1f}s -> {od}/ and " + ", ".join(sh))
     if a.ref:
@@ -665,8 +673,10 @@ def cmd_timeline(a):
                     if qa._differs(k1.v, k0.v):
                         cam.append((s.t0 + k0.t, s.t0 + k1.t, k1.t - k0.t < 1.0))
     R = qa.Report()
-    qa.check_choreography(P, R)
-    holds = [(i["t"], float(i["msg"].split("(")[1].split("s)")[0])) for i in R.items
+    brief = qa.load_brief(a.dir)          # a demo film is checked as a demo (holds, stagger budget)
+    qa.check_choreography(P, R, brief)
+    qa.check_ui_timing(P, R, brief)
+    holds =[(i["t"], float(i["msg"].split("(")[1].split("s)")[0])) for i in R.items
              if i["check"] == "choreography" and i["msg"].startswith("hold")]
     W, lab_w, row_h = 1800, 360, 22
     px = (W - lab_w - 20) / max(0.1, P.duration)
@@ -701,9 +711,11 @@ def cmd_timeline(a):
     os.makedirs(os.path.dirname(out), exist_ok=True)
     img.save(out)
     for i in R.items:
-        if i["check"] == "choreography":
-            log(f"[{i['level']}] {i['msg']}")
-    log(f"[timeline] {out}")
+        if i["check"] in ("choreography", "ui_timing"):
+            tt = f" @{i['t']:.2f}s" if i["t"] is not None else ""
+            ly = f" [{i['layer']}]" if i["layer"] else ""
+            log(f"[{i['level']}] {i['check']}{tt}{ly}: {i['msg']}")
+    log(f"[timeline] brief type: {qa.brief_type(brief)}; {out}")
 
 
 def cmd_qa(a):
@@ -714,10 +726,61 @@ def cmd_qa(a):
     sys.exit(1 if st == "FAIL" else 0)
 
 
+def cmd_copy(a):
+    """Stage 1: AI tells in our own copy before any video.py exists (motion.md 6c): the storyboard's
+    hook candidates, the beat list's [DEMO COPY] cells (column "on-screen copy" / "copy" / "text"),
+    the voice-over and end-card sections, and brief.yaml voice_script. Prints how many lines it
+    read from each source: zero lines is not a pass."""
+    import copycheck as CC
+    if not os.path.isdir(a.dir):
+        sys.exit(f"[copy] ERROR: no such project folder: {a.dir}")
+    if not os.path.exists(os.path.join(a.dir, "storyboard.md")):
+        sys.exit(f"[copy] ERROR: no storyboard.md in {a.dir}: write the storyboard first (stage 1), "
+                 "then check its copy")
+    found, counts = CC.scan_project(a.dir)
+    log("[copy] lines checked: " + ", ".join(f"{k} {n}" for k, n in counts.items()))
+    total = sum(counts.values())
+    if total == 0:
+        log("[copy] NOTHING CHECKED (not a pass): no hook candidates, no [DEMO COPY] cells in the copy column, "
+            "no voice-over or end-card lines, no voice_script. Placeholders like <the line> are skipped")
+        return
+    for f in found:
+        log(f"[WARN] copy ({f['where']}): {f['kind']} '{f['match']}' in '{f['text']}': {CC.HINT[f['kind']]}")
+    if not found:
+        log(f"[copy] no tells in {total} line(s)")
+    else:
+        log(f"[copy] {len(found)} to rewrite or justify")
+
+
+FINAL_SHARE = 0.15       # a final over this share of the film's time budget: look at the heaviest moment
+
+
+def estimate_line(est, dirp=None, budget_s=140):
+    """One line for the log and the gate: minutes, shell calls, the heaviest moment; a WARN when
+    the final eats more than FINAL_SHARE of the machine-time budget (runlog: 60 / 90 / 120 min)."""
+    s = est["estimate_s"]
+    calls = max(1, math.ceil(s / (budget_s * 0.9)))
+    line = (f"[estimate] final {est['frames']} frames: ~{s / 60:.1f} min of rendering ({est['wall_per_frame_s']} s/frame, "
+            f"measured on {est['sample_frames']} scene renders), about {calls} `final` call(s); "
+            f"the heaviest moment {est['heaviest_t']} s")
+    try:
+        import runlog
+        warn_min = runlog.budget(dirp)[0] * FINAL_SHARE if dirp else 10
+    except Exception:
+        warn_min = 10
+    if s > warn_min * 60:
+        line += (f"\n[WARN] the final would take over {warn_min:.0f} min ({FINAL_SHARE:.0%} of the time budget): look at "
+                 f"{est['heaviest_t']} s first (blur windows with many samples, glass, a set with haze), not at the whole film")
+    return line
+
+
 def cmd_estimate(a):
     from engine.render import estimate_final
     P = load(a.dir, a.lib)
-    log(json.dumps(estimate_final(P, 1.0, a.fps or P.fps), indent=1))
+    est = estimate_final(P, 1.0, a.fps or P.fps, samples=24, cap_s=40)
+    log(estimate_line(est, a.dir))
+    log(json.dumps(est, indent=1))
+    timing_log(a.dir, {"kind": "estimate", "estimate_final": est})
 
 
 def cmd_ae(a):
@@ -791,7 +854,7 @@ def cmd_analyze_ref(a):
             s = m["sound"]
             open(bd, "w", encoding="utf-8").write(BREAKDOWN_TEMPLATE.format(
                 rid=a.id, src=os.path.basename(a.video), dur=m["duration_s"], date=time.strftime("%Y-%m-%d"),
-                bpm=s.get("tempo_bpm"), bands=s.get("bands_db")))
+                bpm=s.get("tempo_bpm") or "- (silent track)", bands=s.get("bands_db")))
     else:
         sheets = analyze.sheets(a.video, out, crop, a.sheet_fps or 2.0, [x for x in (a.detail or "").split(",") if x])
     short = {k: v for k, v in m.items() if k not in ("energy_per_s", "cut_times", "hit_times", "sound")}
@@ -841,6 +904,16 @@ def cmd_tts(a):
     data/voice_takes/; --retake N asks for new takes of phrase N and writes out/audio/takes_pN.wav
     to choose by ear, --take N=K switches phrase N to take K."""
     from audio import tts as T
+    if a.audition:
+        try:
+            rows = T.audition(a.dir, [v.strip() for v in a.audition.split(",") if v.strip()],
+                              lines=[int(x) for x in a.lines.split(",")] if a.lines else None, log=log)
+        except T.TTSError as e:
+            sys.exit(f"[tts] {e}")
+        log("[tts] audition: brightness from darkest to brightest: "
+            + ", ".join(f"{v} {c} Hz" for v, _, _, c, _ in sorted(rows, key=lambda r: r[3]))
+            + ". Not heard by Claude: the user picks by ear, then brief.yaml tts_voice and mv.py tts.")
+        return
     try:
         phrases = T.plan(a.dir)
         for spec in a.take or []:
@@ -876,10 +949,78 @@ def cmd_tts(a):
 
 
 def cmd_beats(a):
-    from audio.voice import track_tempo
+    from audio.voice import track_tempo, track_drops
     bpm, first = track_tempo(a.file)
-    log(f"[beats] {a.file}: {bpm} BPM, first beat at {first:.3f}s -> design.yaml sound.bpm: {bpm}, "
-        f"sound.beat_offset: {first:.3f} (if the tempo reads double or half, use x2 or /2)")
+    if bpm is None:
+        sys.exit(f"[beats] {a.file}: the track is silent (peak under -60 dBFS), no tempo")
+    if a.drop_at is None:
+        log(f"[beats] {a.file}: {bpm} BPM, first beat at {first:.3f}s -> design.yaml sound.bpm: {bpm}, "
+            f"sound.beat_offset: {first:.3f} (if the tempo reads double or half, use x2 or /2)")
+        return
+    drops = track_drops(a.file)
+    if not drops:
+        sys.exit(f"[beats] {a.file}: {bpm} BPM; no clear drop found: set sound.track_start by ear")
+    beat = 60.0 / bpm
+    log(f"[beats] {a.file}: {bpm} BPM; drops (track second, level jump): "
+        + ", ".join(f"{t:.2f} s (+{j} dB)" for t, j in drops))
+    import subprocess
+    dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", a.file],
+                               capture_output=True, text=True).stdout.strip() or 0)
+    need = a.length or 30.0                          # the film must not run out of music
+    ok = [(t, j) for t, j in drops if t - a.drop_at >= 0 and (t - a.drop_at) + need <= dur + 0.5]
+    if not ok:
+        sys.exit(f"[beats] no drop lands at {a.drop_at} s with {need:.0f} s of track after the start "
+                 f"(track {dur:.1f} s): set sound.track_start by ear or loop the track")
+    t, j = ok[0]
+    start = round(t - a.drop_at, 2)
+    off = round((a.drop_at % beat), 3)
+    later = ", ".join(f"{tt - start:.1f} s" for tt, _ in sorted(drops) if tt > t and tt - start <= need)
+    log(f"[beats] -> design.yaml sound.track_start: {start}, sound.bpm: {bpm}, sound.beat_offset: {off} "
+        f"(the {t:.2f} s drop lands at {a.drop_at} s of the film" + (f"; other drops land at {later})" if later else ")")
+        + ". Listen: the track is not heard by Claude.")
+
+
+def cmd_viewer_frames(a):
+    """Frames of out/preview.mp4 every `--every` s, 800 px wide, four to a sheet with the time on
+    each: what the first-time viewer gets (critic.md). Why (a brand film): on the small contact
+    sheets the viewer called a code block, a progress bar and a pair of numbers "too small to read"
+    although they read fine in the film."""
+    import subprocess
+    import tempfile
+    from PIL import Image, ImageDraw
+    src = os.path.join(a.dir, "out", "preview.mp4")
+    if not os.path.exists(src):
+        sys.exit("[viewer-frames] run mv.py preview first")
+    out = os.path.join(a.dir, "out", "viewer_frames")
+    os.makedirs(out, exist_ok=True)
+    for f in os.listdir(out):
+        if f.startswith("viewer_") and f.endswith(".png"):
+            try:
+                os.unlink(os.path.join(out, f))
+            except OSError:
+                pass                                 # a mounted folder may refuse: the sheets are overwritten
+    tmp = tempfile.mkdtemp()
+    dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", src],
+                               capture_output=True, text=True).stdout.strip() or 0)
+    times = [a.every / 2 + k * a.every for k in range(int(dur / a.every))]
+    for k, t in enumerate(times):
+        subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", src, "-frames:v", "1", "-vf", "scale=800:-2",
+                        os.path.join(tmp, f"f{k:04d}.png")], check=True)
+    frames = sorted(f for f in os.listdir(tmp) if f.endswith(".png"))
+    sheets = 0
+    for k in range(0, len(frames), 4):
+        ims = [Image.open(os.path.join(tmp, f)).convert("RGB") for f in frames[k:k + 4]]
+        w, h = ims[0].size
+        sheet = Image.new("RGB", (w * 2 + 12, (h + 34) * 2 + 4), (24, 24, 26))
+        d = ImageDraw.Draw(sheet)
+        for i, im in enumerate(ims):
+            x, y = (i % 2) * (w + 12), (i // 2) * (h + 38)
+            sheet.paste(im, (x, y + 30))
+            d.text((x + 4, y + 6), f"{times[k + i]:.1f} s", fill=(230, 230, 230))
+        sheets += 1
+        sheet.save(os.path.join(out, f"viewer_{sheets:02d}.png"))
+    shutil.rmtree(tmp, ignore_errors=True)
+    log(f"[viewer-frames] {len(frames)} frames, {sheets} sheets -> {out}")
 
 
 def cmd_styles(a):
@@ -916,6 +1057,32 @@ def cmd_promote(a):
     log(f"[promote] {a.module} -> {dst}")
 
 
+def cmd_mark(a):
+    """Stopwatch: the agent marks the start of a stage that is not a command (runlog.STAGES)."""
+    import runlog
+    if not os.path.isdir(a.dir):
+        sys.exit(f"[mark] ERROR: no such project folder: {a.dir}")
+    runlog.mark(a.dir, a.stage, a.note)
+    log(f"[mark] {a.stage}" + (f": {a.note}" if a.note else "") + f" at {time.strftime('%H:%M:%S')}")
+
+
+def cmd_timing(a):
+    import runlog
+    log(runlog.report(a.dir))
+
+
+def cmd_gate(a):
+    """The gate package from the project files (gate.py), then the stopwatch marks the user's turn."""
+    import gate
+    import runlog
+    path, words, warns = gate.build(a.dir, a.n)
+    log(open(path, encoding="utf-8").read())
+    for w in warns:
+        log(w)
+    log(f"[gate] {path}: {words} words of prose")
+    runlog.mark(a.dir, "wait", f"gate {a.n} sent")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--lib", help="user library folder (styles, engine_ext, fonts)")
@@ -927,7 +1094,7 @@ def main():
     p.add_argument("--budget", type=float, default=float(os.environ.get("MV_CALL_BUDGET", 140)))
     p.add_argument("--every", type=float, default=0.5); p.add_argument("--final-fps", type=int)
     p.add_argument("--ss", type=int, default=1, help="supersampling for the preview (1 = off; the final uses 2)")
-    p.add_argument("--estimate", action="store_true", help="measure the final render time (renders sample frames at 1080p)")
+    p.add_argument("--estimate", action="store_true", help="measure the final render time more thoroughly (24 scene renders instead of 12)")
     p = sp.add_parser("final"); p.add_argument("dir"); p.add_argument("--fps", type=int); p.add_argument("--webm-loop", action="store_true")
     p.add_argument("--budget", type=float, default=float(os.environ.get("MV_CALL_BUDGET", 140)),
                    help="seconds of work per call; keep it under the shell command timeout")
@@ -947,6 +1114,7 @@ def main():
     p.add_argument("--scale", type=float, default=0.25); p.add_argument("--ref", help="motion-lib reference id to compare with")
     p = sp.add_parser("timeline"); p.add_argument("dir")
     p = sp.add_parser("qa"); p.add_argument("dir"); p.add_argument("--video"); p.add_argument("--final", action="store_true")
+    p = sp.add_parser("copy"); p.add_argument("dir")
     p = sp.add_parser("estimate"); p.add_argument("dir"); p.add_argument("--fps", type=int)
     p = sp.add_parser("ae"); p.add_argument("dir"); p.add_argument("--version", default=None)
     p.add_argument("--budget", type=float, default=float(os.environ.get("MV_CALL_BUDGET", 140)))
@@ -960,18 +1128,45 @@ def main():
     p.add_argument("--retake", help="comma list of phrase numbers: request new takes"); p.add_argument("--count", type=int, default=1)
     p.add_argument("--take", action="append", help="N=K: phrase N uses take K (repeatable)")
     p.add_argument("--force", action="store_true", help="rewrite data/words.json even if nothing changed")
+    p.add_argument("--audition", help="comma list of voices: every voice reads the same lines of this film")
+    p.add_argument("--lines", help="with --audition: comma list of phrase numbers (default: first, longest, last)")
     p = sp.add_parser("beats"); p.add_argument("file")
+    p.add_argument("--drop-at", type=float, dest="drop_at", help="the film second where the track's drop must land")
+    p.add_argument("--length", type=float, help="with --drop-at: the film's length, so the track does not run out")
+    p = sp.add_parser("viewer-frames"); p.add_argument("dir"); p.add_argument("--every", type=float, default=2.0)
     p = sp.add_parser("styles")
     p = sp.add_parser("save-style"); p.add_argument("dir"); p.add_argument("name")
     p = sp.add_parser("promote"); p.add_argument("dir"); p.add_argument("module")
+    p = sp.add_parser("mark"); p.add_argument("dir"); p.add_argument("stage"); p.add_argument("note", nargs="?", default="")
+    p = sp.add_parser("timing"); p.add_argument("dir")
+    p = sp.add_parser("gate"); p.add_argument("dir"); p.add_argument("n", type=int, choices=(1, 2))
     a = ap.parse_args()
     for k in ("dir",):
         if hasattr(a, k) and getattr(a, k):
             setattr(a, k, os.path.abspath(getattr(a, k)))
-    {"init": cmd_init, "storyboard": cmd_storyboard, "preview": cmd_preview, "final": cmd_final,
-     "styleframes": cmd_styleframes, "still": cmd_still, "email": cmd_email, "licenses": cmd_licenses, "contact": cmd_contact, "strips": cmd_strips, "timeline": cmd_timeline, "qa": cmd_qa, "estimate": cmd_estimate, "ae": cmd_ae,
-     "styles": cmd_styles, "save-style": cmd_save_style, "promote": cmd_promote,
-     "analyze-ref": cmd_analyze_ref, "voice": cmd_voice, "tts": cmd_tts, "beats": cmd_beats}[a.cmd](a)
+    fn = {"init": cmd_init, "storyboard": cmd_storyboard, "preview": cmd_preview, "final": cmd_final,
+          "styleframes": cmd_styleframes, "still": cmd_still, "email": cmd_email, "licenses": cmd_licenses, "contact": cmd_contact, "strips": cmd_strips, "timeline": cmd_timeline, "qa": cmd_qa, "copy": cmd_copy, "estimate": cmd_estimate, "ae": cmd_ae,
+          "styles": cmd_styles, "save-style": cmd_save_style, "promote": cmd_promote,
+          "analyze-ref": cmd_analyze_ref, "voice": cmd_voice, "tts": cmd_tts, "beats": cmd_beats,
+          "viewer-frames": cmd_viewer_frames,
+          "mark": cmd_mark, "timing": cmd_timing, "gate": cmd_gate}[a.cmd]
+    if a.cmd in ("mark", "timing"):
+        return fn(a)
+    # stopwatch: every command on a project goes to out/run_log.jsonl (runlog.py)
+    import runlog
+    t0, code = time.time(), 0
+    try:
+        fn(a)
+    except SystemExit as e:
+        code = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+        raise
+    except BaseException:
+        code = 1
+        raise
+    finally:
+        d = getattr(a, "dir", None)
+        if d and os.path.isdir(d):
+            runlog.append(d, {"kind": "cmd", "cmd": a.cmd, "start": t0, "end": time.time(), "exit": code})
 
 
 if __name__ == "__main__":

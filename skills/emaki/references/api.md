@@ -22,6 +22,82 @@ Units: final-resolution pixels (1080 on the short side). Times: seconds from the
 12. Particles, images, SVG
 13. Writing a new primitive (engine_ext)
 
+## Changed 2026-11-24
+
+These defaults changed. A film approved before that date keeps its old defaults with one line in
+its design.yaml: `compat: "2026-11-22"` (top level, or
+`motion: {compat: "2026-11-22"}`; any date before 2026-11-24 does the same). Use it only to
+re-render an approved film unchanged; QA still reports what the old defaults do. Values written
+in the film (an explicit `stagger: 0.04`, `pop_in(t, frm=0)`) never change.
+
+| default | before (compat) | now |
+|---|---|---|
+| `pop_in(t)` start scale | 0.0 | `frm=0.85` |
+| `pop_out(t)` | to 0, `in_back`, no fade, `short` duration | to 0.85 with a fade, `in_cubic`, 0.7 x `medium` (pop_in's duration) |
+| text `reveal` / `unreveal` modes `scale`, `pop` | `s0=0` | `s0=0.85` / `0.6` |
+| `Button.press(t)` | 0.94 in 0.08 s, back in 0.22 s `out_back` | 0.95 in 0.07 s, back in 0.14 s `out_quint` |
+| `Cursor.click(t)` | dip from t - 0.02 to 0.86 at t + 0.06, back at t + 0.25 `out_back` | from t, 0.07 s down, 0.14 s back `out_quint`; `target=` presses on the same frame |
+| design.yaml `motion.stagger` when missing | 0.04 x tempo, equal steps | `[0.04 x tempo, out_cubic]` |
+| `Grid(step=)`, `order_delays(step=)` | 0.05, equal steps | `(0.05, "out_cubic")` |
+
+Also new that day (no compat needed): `Toast.open(t)` / `close(t)` (a Toast had no motion
+before), `Menu`, `Tooltip`, `Modal`, `Drawer`, `swap_views`, `locate`, springs by bounce, eased
+staggers; the template and the style cards write `stagger: [step, out_cubic]`.
+`layer.show(start, end)` is unchanged: the visibility window of every layer, components included.
+
+## Changed 2026-11-25
+
+Camera zoom moves (`glide`, `travel`, `push`, `frame_on`, eased `cut` / `shot`) run in log scale:
+equal ratios in equal times, so a big push no longer crawls at its end and a pull-back no longer
+rushes. Small zooms (1.0 -> 1.06) look the same. A film approved before that date:
+`compat: "2026-11-24"` (or any earlier date) keeps zoom by value. New, no compat needed:
+`Flood`, `through_letter`, `zoom_about`, `log_ease` (section 9).
+
+## Changed 2026-11-27
+
+Camera auto blur on a fast push, roll or orbit: the frame edges move radially, and the blur along
+the pan does not cover that, so the sub-frames now follow that movement (2.5 px apart, up to 32)
+instead of stopping at 10. Before, type on a fast push showed as a staircase of copies 8-10 px
+apart. A film approved before that date: `compat: "2026-11-26"` (or earlier) keeps the old count.
+
+## Changed 2026-12-01 (no compat needed)
+
+**Words, not seconds.** `P.words` reads `data/words.json` and `data/voice_phrases.json`:
+```python
+W = P.words
+t = W.t("got", phrase=12, n=2)         # the 2nd "got" of phrase 12 (numbered as mv.py tts prints)
+t = W.t("over", after=W.t("and", phrase=4))
+W.start(12), W.end(12), W.t1("last", phrase=13)
+Ws = W.shift(1.2)                      # times for a scene that starts at 1.2 s
+```
+Words of one or two letters match exactly ("A" never finds "app."); a miss raises KeyError with the
+phrase's words. QA `literal_times` warns when video.py writes more than 15 times as seconds: they
+do not follow a new take, speaker or pause.
+
+**Hand marks and print stamps** (`engine/layers/pen.py`):
+```python
+pen_stroke(s, [(x, y), ...], t, dur, width=10, color="accent", nib=True, smooth=0.5)   # P = overlay
+print_stamp(s, "SHIPPED", 230, (x, y), t, plate="accent", offset=(9, 6))               # big words only
+```
+**Counter steps:** `Counter(0, 120, t0, dur=1.0, step=0.17)` changes the digits every 5 frames; a
+number rolling on every frame flickers.
+
+**Recorded sounds:** `s.sfx(t, "file", path="assets/sfx/stamp.mp3", seg=(0.5, 0.6), hit=0.55,
+rate=0.9, gain_db=-4)` (sound.md; every file needs its row in licenses/assets.yaml).
+
+**The overlay can start later:** with an intro scene before the main one, `P.overlay.offset = 1.2`
+shifts every overlay layer (QA reads the shift too). `P.blur_window` stays in project seconds.
+
+**Hits count cuts:** QA `dynamics` counts a hard cut between flat fields as a hit (it measured 0
+before). A voice-led film with planned freezes declares its real cadence in `dynamics.hit_interval`
+(one voice-led brand film: 2.5 s).
+
+**Late binding.** A lambda reads names when the frame is drawn, not when it was written:
+```python
+fill.position.drive(lambda t: (ox + fill.size.at(t)[0] / 2, oy))              # wrong: ox of the LAST scene
+fill.position.drive(lambda t, f=fill, x0=ox, y0=oy: (x0 + f.size.at(t)[0] / 2, y0))   # right
+```
+
 ---
 
 ## 1. Project, scenes, time grid
@@ -44,7 +120,9 @@ Beat grid (from `sound.bpm`, `sound.beat_offset`): `P.beat(n)`, `P.bar(n)` (abso
 
 Design helpers: `D.size("display")` px for a type role, `D.col(i, span)` -> (x, width) on the grid,
 `D.x(i)`, `D.rows(n)`, `D.margin`, `D.gutter`, `D.radius`, `D.stroke`, `D.center`,
-`D.motion.durations["medium"]`, `D.motion.easing["enter"]`, `D.motion.stagger`.
+`D.motion.durations["medium"]`, `D.motion.easing["enter"]`, `D.motion.stagger` (a number, or
+`[step, ease]` in design.yaml; without the key `[0.04 x tempo, out_cubic]`: see Stagger in
+section 2).
 
 ## 2. Layers: transform + helpers
 
@@ -61,21 +139,59 @@ p.wiggle(freq=2, amp=10)       # additive smooth noise (AE: wiggle)
 p.drive(lambda t: ..., ae_expr=None)   # procedural; AE uses ae_expr or bakes
 ```
 Easing specs: `linear`, `hold`, `in_/out_/in_out_` + `sine|quad|cubic|quart|quint|expo|circ|back`,
-`back_out(2.2)`, `bezier(.2,.8,.2,1)`, `spring`, `spring:gentle|wobbly|stiff|slow|snappy`,
-`spring(170,26)`, `elastic_out(1,.3)`, `bounce_out`, `steps(4)`. Defaults come from
-`design.motion.easing` (enter / exit / move / emphasis / transition). Animation is never linear by
-default.
+`back_out(2.2)`, `bezier(.2,.8,.2,1)`, `ui_in_out` (0.77, 0, 0.175, 1: slow start, long soft
+landing, for UI moves between two rests), `drawer` (0.32, 0.72, 0, 1: bottom sheets; credit:
+Ionic), `spring(bounce=0.2)`, `spring:ui|soft|playful`, `elastic_out(1,.3)`, `bounce_out`,
+`steps(4)`. Emil Kowalski's strong ease-out (0.23, 1, 0.32, 1) is our `out_quint`. Defaults come
+from `design.motion.easing` (enter / exit / move / emphasis / transition). Animation is never
+linear by default.
+
+Springs: write them by bounce. `spring(bounce=b)` has damping ratio 1 - b (b from 0 to 0.9; 0 =
+critically damped, no overshoot). Presets: `spring:ui` (0, no overshoot), `spring:soft` (0.15,
+0.4 % overshoot), `spring:playful` (0.3, 4.7 %); bounce 0.2 gives 1.4 %, 0.5 gives 16 %. A spring
+key is time-normalised: the curve is stretched over the key's duration, so the duration sets the
+speed and only the damping ratio sets the shape; the move looks finished at about 40-55 % of the
+key (the rest is a 0.1 % settle). Stiffness and mass on their own do nothing: `spring(170,26)`
+and `spring(680,52)` are the same curve. The old forms still work, with what they really do:
+`spring` / `spring(170,26)` no overshoot, `spring:snappy` 4.7 %, `spring:stiff` 5.1 %,
+`spring:gentle` 7.4 %, `spring:wobbly` 21 % (above the 15 % cap even for a playful viral reel:
+use `spring(bounce=0.4)`), `spring:slow` no overshoot and
+not slower (overdamped, a long tail).
+Overshoot policy: interface components never bounce by default (`out_quint` / `spring:ui`).
+`release="out_back"` or `"spring:playful"` (<= 5 %) only in a playful viral reel. Premium
+motion: 0 overshoot; playful viral graphics: 5-15 %.
+
+Stagger: wherever the engine takes a `stagger` (text reveals, `Repeater`, `Grid(step=...)`,
+`BarChart`, design.yaml `motion.stagger`), a number is an equal step, and `(step, "ease")` keeps
+the same total ((n - 1) x step) but spreads the starts along the ease, so the gaps are not equal:
+`(0.06, "out_cubic")` shrinks them towards the end, `"in_cubic"` grows them. Use an ease without
+overshoot. The defaults are eased: design.yaml `stagger: [0.04, out_cubic]` (the template and the
+style cards; the same without the key) and `Grid(step=(0.05, "out_cubic"))`; a plain number gives
+equal steps, the metronome QA `choreography` warns about. `D.motion.stagger` still reads as 0.04
+in arithmetic (equal steps), the engine's own helpers keep the ease, so in your own loops over
+elements use the delays, not `i * step`:
+`ds = stagger_delays(D.motion.stagger, len(cards)); for i, c in enumerate(cards): c.fade_in(t + ds[i])`.
 
 Helpers (return the layer, chainable; dur/ease default from design.motion):
 `fade_in(t)`, `fade_out(t)`, `slide_in(t, "up|down|left|right", dist)`, `slide_out(...)`,
-`move_from(t, (dx,dy))`, `move_to(t, (dx,dy))`, `move(t, (x,y))`, `pop_in(t)`, `pop_out(t)`,
-`scale_from(t, s0)`, `scale_to(t, s1)`, `rotate_from(t, deg)`, `blur_in(t, sigma)`,
-`enter(t, "rise|drop|left|right|fade|pop|blur|scale")`, `exit(t, "fade|rise|drop|left|right|pop")`,
-`show(start, end)`, `add_fx(...)`, `matte(layer, "alpha|alpha_inv|luma|luma_inv")`,
-`tween("opacity", t, dur, a, b, ease)`.
-`allow("static" | "offframe" | "overlap", why="...")` declares an intentional exception QA accepts
-and lists: an element that enters and sits on purpose, copy cropped by the frame on purpose,
-copy that overprints or sits under other layers on purpose. `why` is required.
+`move_from(t, (dx,dy))`, `move_to(t, (dx,dy))`, `move(t, (x,y))`, `pop_in(t, frm=0.85)`,
+`pop_out(t, to=0.85)`, `scale_from(t, s0)`, `scale_to(t, s1)`, `rotate_from(t, deg)`,
+`blur_in(t, sigma)`, `enter(t, "rise|drop|left|right|fade|pop|blur|scale")`,
+`exit(t, "fade|rise|drop|left|right|pop")`, `show(start, end)` (the visibility window, scene s;
+UI overlays animate with `open(t)` / `close(t)`), `add_fx(...)`,
+`matte(layer, "alpha|alpha_inv|luma|luma_inv")`, `tween("opacity", t, dur, a, b, ease)`.
+Nothing enters from scale 0: `pop_in` grows from 0.85 of the size with a 0.15 s fade over the
+`medium` duration; `pop_out` shrinks to 0.85 while it fades out, ease `in_cubic`, in 0.7 x that
+duration (an exit takes 65-75 % of its entrance). `pop_out(t, to=0.0)` collapses to a point
+without the fade: the dot that becomes the next lead (QA `scale_zero` never flags exits). Entrances
+from under 0.6 of the size on both axes WARN in QA `scale_zero`, also a re-entry after an exit to
+zero; a draw-on along one axis (an underline or a bar growing from `(0, 1)`) is not flagged.
+`allow("static" | "offframe" | "overlap" | "oblique" | "scale_zero" | "ui_timing", why="...")`
+declares an intentional exception QA accepts and lists: an element that enters and sits on
+purpose, copy cropped by the frame on purpose, copy that overprints or sits under other layers on
+purpose, a layer held at an angle on purpose, an entrance from under 0.6 of the size on purpose
+(a dot growing into the next shape), a UI component slower than the product on purpose (a hero
+window that is the shot). `why` is required.
 
 ## 3. Text
 
@@ -96,8 +212,10 @@ t = s.add(Text("Кожна *розмова*\nпочинається з нуля.
 Per-unit reveals (unit = `by="char"|"word"|"line"`, `order="forward|reverse|center|edges|random"`):
 ```python
 t.reveal(0.3, "rise", by="word", dur=None, stagger=None, ease=None, dist=40)
-# modes: fade | rise | drop | left | right | scale | pop (s0=0) | blur (sigma) | rotate (deg)
-#        | spread (k) | mask (lines slide up from under a clip, depth)
+# modes: fade | rise | drop | left | right | scale (s0=0.85) | pop (s0=0.6) | blur (sigma)
+#        | rotate (deg) | spread (k) | mask (lines slide up from under a clip, depth)
+# stagger: a number (equal gaps) or (step, "out_cubic") (gaps shrink towards the end)
+# scale / pop started from s0=0 before 2026-11-24; pop keeps 0.6 for kinetic slams
 t.unreveal(2.6, "fade", by="line")        # same modes, reversed
 t.typewriter(0.5, cps=22, scramble=3, cursor=True, cursor_until=3.0, cursor_shape="block|bar|underscore", sound="type")
 t.scramble(0.2, dur=0.8, order="random")  # chars cycle random glyphs and settle
@@ -130,8 +248,11 @@ Masks: `layer.clip = Prop((x, y, w, h))` (animatable rect clip in local coords);
 
 `Group(*children, pos, offset=0.0)` - children in group-local coords; `offset` delays all child
 animation (AE precomp). `g.add(...)`, `g.walk()`.
-`Repeater(factory(i) -> Layer, count, offset=(dx,dy), rotate, scale, opacity_end, stagger)`.
-`Grid(rows, cols, (cw, ch), factory(i, j, k, delay, (x, y)) -> Layer, gap, order="row|col|diagonal|center|edges|random", step)`.
+`Repeater(factory(i) -> Layer, count, offset=(dx,dy), rotate, scale, opacity_end, stagger)`;
+`stagger=(0.06, "out_cubic")` spreads the copies' delays along the ease.
+`Grid(rows, cols, (cw, ch), factory(i, j, k, delay, (x, y)) -> Layer, gap, order="row|col|diagonal|center|edges|random", step)`;
+`step` takes the same tuple, default `(0.05, "out_cubic")` (with `order="center"` the ease runs
+over the distance from the centre).
 `vstack([layers], x, y, gap, align)` / `hstack(...)` set positions from measured bounds.
 
 ## 6. Data
@@ -140,7 +261,7 @@ animation (AE precomp). `g.add(...)`, `g.walk()`.
 rows = load_csv("data/metrics.csv")        # numbers converted; ; , or tab delimiters
 data = [(r["month"], r["revenue"]) for r in rows]
 s.add(BarChart(data, w=800, h=520, t0=0.4, pos=(x0, 300), highlight=[len(data) - 1], suffix=" %",
-               orientation="v", values=True, labels=True, stagger=None, ease=None))
+               orientation="v", values=True, labels=True, stagger=None, ease=None))   # stagger: number or (step, "ease")
 s.add(LineChart([v for _, v in data], 800, 420, t0=0.3, labels=[m for m, _ in data], area=True, tip=True, dots=False))
 s.add(Donut([40, 30, 30], radius=180, thickness=44, t0=0.5, colors=["accent", "accent_2", "muted"]))
 s.add(Counter(0, 1284500, t0=0.5, dur=1.6, style="display", suffix=" ₴", sound="tick"))
@@ -153,13 +274,71 @@ of the numbers on screen (caption) when the brief provides it.
 
 `Card(w, h, fill="surface", radius, shadow="soft")` (children: top-left origin; `shadow="soft"` =
 SoftShadow, `True` = the old single drop shadow, `False` = none),
-`Window(w, h, url)` (put content into `.body`), `Phone(w, h)` (content into `.screen`),
-`Button(label).press(t)`, `Chip(label)`, `Toggle(w).switch(t)`, `Input(w, placeholder).type(t, "text")`,
-`Toast(title, body, w, icon)`, `Avatar("AB")`, `Icon(name, size, color)` with names in `ICONS`
-(check, plus, arrow_right, play, search, bell, heart, star, user, lock, bolt, chart, calendar, chat,
-mail, home, gear, pin, globe, sparkle, ...), `Cursor().move(t, (x, y)).click(t)`.
-Take sizes, radii and colours from the brand source; anything invented is a
+`Window(w, h, url)` (put content into `.body`), `Phone(w, h)` (content into `.screen`, size
+`.sw` x `.sh`), `Chip(label)`, `Toggle(w).switch(t)`, `Input(w, placeholder).type(t, "text")`,
+`Avatar("AB")`, `Icon(name, size, color)` with names in `ICONS` (check, plus, arrow_right, play,
+search, bell, heart, star, user, lock, bolt, chart, calendar, chat, mail, home, gear, pin, globe,
+sparkle, ...). Take sizes, radii and colours from the brand source; anything invented is a
 [DESIGN DECISION - not in source docs].
+
+Motion of the components follows real products (Emil Kowalski's animation skills): short,
+ease-out, from 0.95-0.97 of the size, never from 0; exits ease out at 70 % of the entrance. The
+defaults below are the numbers; `UI_TIMING` / `UI_SCALE` hold them. Every overlay enters with
+`open(t)` and leaves with `close(t)`; `show(start, end)` stays the plain visibility window.
+Interface components never bounce by default (`out_quint` / `spring:ui`). `release="out_back"` or
+`"spring:playful"` (<= 5 %) only in a playful viral reel. In a demo film (brief.yaml
+`type: demo`) QA `ui_timing` warns when a component enters slower than 0.3 s (0.5 s for Modal,
+Drawer, Toast), a position-only slide-in (`move_from`) included.
+```python
+btn = Button("Export").press(t, depth=0.95, release="out_quint")  # down 0.07 s, back 0.14 s, no bounce
+cur = s.add(Cursor(pos=(x, y)))                    # add it last: drawn above everything
+cur.move(t0, locate(s, btn, t), 0.5, "ui_in_out").click(t, target=btn)   # press lands on the click frame
+toast.open(t, edge="bottom", dur=0.4)              # in from its edge by its height + 24 px, out_quint;
+                                                   # stays max(2.0, 1.0 + 0.4 s per word of title + body),
+                                                   # leaves to the same edge in 0.28 s
+toast.open(t, hold=None); toast.close(t2)          # stays until close(); hold=3.0: a number of seconds
+menu = Menu([("chart", "Export as PNG"), "Send", "-", ("lock", "Share")], pos=(x, y), origin="tr")
+menu.open(t)                                       # 0.95 -> 1 + fade, 0.2 s, out_quint, grows from `pos`
+menu.hover(t, 1); menu.close(t)                    # row highlight; close 0.14 s; menu.item_pos(i) aims
+tip = Tooltip("Smart summary", pos=(x, y), side="left").open(t, hold=1.5)   # 0.97 -> 1, 0.125 s;
+                                                   # hold=None + tip.close(t2) to choose the exit
+modal = Modal(title="Delete draft?", body="...", actions=("Cancel", "Delete"), area=(0, 0, ph.sw, ph.sh))
+modal.open(t); modal.close(t)                      # card 0.96 -> 1 + backdrop, same 0.25 s; .buttons
+drawer = Drawer(380, area=(0, 0, ph.sw, ph.sh))    # content into drawer.body
+drawer.open(t); drawer.close(t)                    # from 100 % of its height, 0.5 s, `drawer` curve
+swap_views(t, old, new, h_from=300, h_to=420, container=card)   # one view replaces another
+```
+- `Button.press(t, depth=0.95, release="out_quint", down=0.07, up=0.14)`: no overshoot. Interface
+  components never bounce by default (`out_quint` / `spring:ui`); `release="out_back"` or
+  `"spring:playful"` (<= 5 %) only in a playful viral reel. Before 2026-11-24: 0.94 and an
+  `out_back` release over 0.22 s (`compat: "2026-11-22"`).
+- `Cursor.click(t, target=None, dip=0.86, release="out_quint")`: the arrow dips in 0.07 s and
+  returns in 0.14 s with no overshoot (the same policy as `press`); a `target` with `press()` is
+  pressed at the same t (keep both in the same time base: no Group offset between them). The
+  ripple is a decor ring.
+- `Toast.open(t, hold="auto", edge="bottom|top|left|right", dur=0.4, margin=24)` and
+  `Toast.close(t)`: `hold="auto"` is `toast.read_hold()`, max(2.0, 1.0 + 0.4 x words of title +
+  body), so the body can be read; a number holds that long; `None` stays until `close(t)`.
+- `Tooltip.open(t, hold=1.5, dur=0.125, s0=0.97)` and `Tooltip.close(t)`.
+- `Menu(items, pos, origin="tl|tc|tr|bl|bc|br", w, style)`: `pos` is the trigger edge it grows
+  from (below a button: its bottom corner + 8 px; "bl"/"br" open upwards). Items: "Label",
+  ("icon", "Label"), "-" separator.
+- `Tooltip(text, pos, side="top|bottom|left|right", gap=10)`: `pos` is the point it points at;
+  it grows from its arrow tip.
+- `Modal(w, h, title, body, actions, area, scrim_opacity=0.45, button_style)` and
+  `Drawer(h, w, area, handle=True, scrim=...)`: `area` (x, y, w, h) is what the backdrop covers in
+  the parent's coords (default the whole frame; in a phone add them to `ph.screen` with
+  `area=(0, 0, ph.sw, ph.sh)`). The last action is the primary button. The drawer clips to its
+  area and is hidden while closed.
+- `swap_views(t, old, new, h_from, h_to, container, blur=2)`: the old view fades out in 0.09 s,
+  the new one starts a frame before it is gone and scales 0.96 -> 1 around its centre with a fade
+  (out_quint); 2 px blur on both masks the crossfade. Duration clamp(0.15, |h_to - h_from| / 500,
+  0.27) s, 0.2 s without heights; `container` (a Window, a Card or a Rect) eases its height over the
+  same time (out_quart), top edge fixed. `old` / `new`: a layer or a list. Returns the duration.
+- `locate(root, layer, t, point=(0, 0))`: where a nested layer is in `root`'s coords (root = the
+  scene: scene px), to aim the cursor at a button inside a phone.
+- Every component records its moves in `.ui_moves` (enter / exit / press) for QA.
+The full example: `tests/ui_demo/video.py`.
 
 ## 8. Camera
 
@@ -234,13 +413,28 @@ The full example: `tests/space_demo/video.py`.
 (default whoosh/swish/glitch where it fits; `sound=None` to mute). Glitch pulses the global glitch
 fx track.
 
+Hand-offs inside one scene (prefer them to scene transitions; worked example `tests/handoff_demo`):
+```python
+Flood(s, t, frm=btn, to=head, grow=0.3, hold=None, shrink=0.25, carry=[label])
+# frm/to: a layer (nested is fine) or a box. The object floods past the far corner in `grow`
+# (0.3-0.35 s; 0.1 s reads as a flash), holds under a beat (default half a beat), contracts into
+# `to`. A pill or dot stays round. `carry`: words that ride with it. Swap the scene under the hold.
+push, win = through_letter(s, t, word, inside=next_group, letter="O", mode="counter", dur=0.6, bg="accent_2")
+# `inside` (not added yet) opens inside the letters of `word`; the push goes through the
+# letter until the window fills the frame. mode="glyph": every letter is a window, the push goes
+# into the thickest ink; "counter": the hole of the letter (O, A, B, D). with_=[...] zooms
+# other old layers along.
+zoom_about(layer, t, dur, point, k)      # scale about a scene point in log scale; log_ease(ease, ratio)
+```
+QA treats both as designed hits (no flicker or jump warnings over them).
+
 ## 10. Effects
 
 Per layer (native in AE): `Blur(sigma)`, `DropShadow(dx, dy, sigma, color, opacity)`,
 `Glow(sigma, color, strength)`; their params are Props (animatable). Units: these four (and
 `Smear`, the blur transitions, text `blur` reveals) take legacy half-px values: the result at the
-final size is 2x the number (`Blur(10)` = 20 px). Since 2026-10-09 every render size shows the
-same picture (before that the preview showed these blurs 4x weaker than the final).
+final size is 2x the number (`Blur(10)` = 20 px). Every render size (preview, still, final)
+shows the same picture.
 `SoftShadow(elev, color, opacity)`: contact + ambient shadow of a lifted object, real px; animate
 `elev` for lift and land. `layer.sheen(t, dur, angle, width, strength, color_)`: a band of light
 sweeps across the layer's own pixels (one per object, on its key moment).

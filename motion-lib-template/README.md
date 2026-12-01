@@ -28,6 +28,8 @@ Keep only your own code there. Each command prints the library path and the modu
 | `references/INDEX.md` | one row per analysed reference, and what they have in common (your taste so far) |
 | `references/<id>/` | `breakdown.md` (timecoded, technique ids), `metrics.json` (motion + sound), `sheet_*.png` every 0.25 s, `spectrogram.png` |
 | `techniques.md` | catalogue: technique -> references with timecodes -> engine call -> status |
+| `taste.md` | your corrections turned into rules; wins over the skill's own rules |
+| `palettes.md` | optional palettes Emaki may offer when a brief has no brand colours |
 | `styles/<name>/` | style cards: `design.yaml` (palette, type, motion, dynamics, fx, sound, each with a `why`) + `README.md` |
 | `engine_ext/` | engine extensions promoted from projects (`mv.py promote`) |
 | `fonts/` | fonts you want in every project |

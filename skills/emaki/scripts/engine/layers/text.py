@@ -10,9 +10,22 @@ import math
 import re
 
 from ..core import Layer, Prop, color, skcolor, CURRENT, skia, P_, xform, FX_SCALE
-from ..easing import ease as _ease
+from ..easing import ease as _ease, stagger_spec, stagger_scale, stagger_delays
 from .. import fonts as F
 from .shape import trim_path, path_point, glow_dot
+
+# start scale of the per-unit `scale` and `pop` reveals (x rest). Never 0: motion.md 0.5, QA
+# scale_zero. `pop` keeps more energy for kinetic slams. Until 2026-11-24 both were 0.0.
+S0_DEFAULT = {"scale": 0.85, "pop": 0.6}
+
+
+def _s0_default(mode, d):
+    """Start scale of a scale / pop reveal: S0_DEFAULT, or 0.0 for a film that keeps the defaults
+    from before 2026-11-24 (design.yaml compat)."""
+    if d is not None and getattr(d, "legacy", None) and d.legacy("2026-11-24"):
+        return 0.0
+    return S0_DEFAULT[mode]
+
 
 SCRAMBLE_GLYPHS = "01#%&*+=<>/\\|АБВГДЖЗКЛМНПРСТФХЦШЯ"
 
@@ -216,9 +229,26 @@ class UnitAnim:
 
     def __init__(self, mode, t0, by="char", dur=0.5, stagger=0.03, ease=None, order="forward",
                  direction="in", **params):
-        self.mode, self.t0, self.by, self.dur, self.stagger = mode, float(t0), by, float(dur), float(stagger)
+        sp = stagger_spec(stagger)
+        # .stagger stays the plain step (AE export, QA); .stagger_spec may carry an ease
+        self.mode, self.t0, self.by, self.dur, self.stagger = mode, float(t0), by, float(dur), float(sp)
+        self.stagger_spec = sp
         self.ease = _ease(ease)
         self.order, self.direction, self.params = order, direction, params
+        self._delays = {}
+
+    def delay(self, rank, n=None):
+        """Start offset of the unit with this rank among n units (equal steps, or along the
+        stagger's ease)."""
+        if getattr(self.stagger_spec, "ease", None) is None or n is None:
+            return rank * self.stagger
+        d = self._delays.get(n)
+        if d is None:
+            d = self._delays[n] = stagger_delays(self.stagger_spec, n)
+        return d[min(max(0, rank), n - 1)]
+
+    def delays(self, n):
+        return [self.delay(r, n) for r in range(n)]
 
     def ranks(self, n, seed):
         idx = list(range(n))
@@ -250,10 +280,10 @@ class UnitAnim:
         return idx
 
     def end_time(self, n):
-        return self.t0 + max(0, n - 1) * self.stagger + self.dur
+        return self.t0 + self.delay(max(0, n - 1), n) + self.dur
 
-    def progress(self, rank, t):
-        s = self.t0 + rank * self.stagger
+    def progress(self, rank, t, n=None):
+        s = self.t0 + self.delay(rank, n)
         if self.dur <= 1e-6:
             p = 1.0 if t >= s else 0.0
         else:
@@ -326,15 +356,18 @@ class Text(Layer):
 
     # ---- authoring
     def reveal(self, t, mode="rise", by="char", dur=None, stagger=None, ease=None, order="forward", **params):
-        """Units enter: fade|rise|drop|left|right|scale|blur|rotate|mask|spread."""
+        """Units enter: fade|rise|drop|left|right|scale|pop|blur|rotate|mask|spread.
+        `stagger`: number (equal gaps) or (step, "ease") (gaps follow the ease)."""
         d = CURRENT["design"]
         if dur is None:
             dur = d.motion.durations["medium"] if d else 0.5
         if stagger is None:
             base = d.motion.stagger if d else 0.04
-            stagger = {"char": base * 0.6, "word": base * 2, "line": base * 3}[by]
+            stagger = stagger_scale(base, {"char": 0.6, "word": 2, "line": 3}[by])
         if ease is None:
             ease = d.motion.easing["enter"] if d else "out_expo"
+        if mode in S0_DEFAULT:
+            params.setdefault("s0", _s0_default(mode, d))
         self.anims.append(UnitAnim(mode, t, by, dur, stagger, ease, order, "in", **params))
         return self
 
@@ -344,7 +377,9 @@ class Text(Layer):
             dur = d.motion.durations["short"] if d else 0.35
         if stagger is None:
             base = d.motion.stagger if d else 0.04
-            stagger = {"char": base * 0.4, "word": base, "line": base * 2}[by]
+            stagger = stagger_scale(base, {"char": 0.4, "word": 1, "line": 2}[by])
+        if mode in S0_DEFAULT:
+            params.setdefault("s0", _s0_default(mode, d))
         if ease is None:
             ease = d.motion.easing["exit"] if d else "in_cubic"
         self.anims.append(UnitAnim(mode, t, by, dur, stagger, ease, order, "out", **params))
@@ -556,7 +591,7 @@ class Text(Layer):
                         if rg is not None:
                             gid, path = rg, g.face.glyph_path(rg, g.var)
                     continue
-                p = a.progress(r, t)
+                p = a.progress(r, t, units[a.by])
                 q = 1.0 - p
                 if q <= 1e-6:
                     continue
@@ -574,7 +609,8 @@ class Text(Layer):
                 elif m == "right":
                     dx -= dist * q
                 elif m in ("scale", "pop"):
-                    sc *= prm.get("s0", 0.0) + (1 - prm.get("s0", 0.0)) * p
+                    s0 = prm.get("s0", S0_DEFAULT[m])
+                    sc *= s0 + (1 - s0) * p
                 elif m == "blur":
                     blur = max(blur, prm.get("sigma", 0.25 * g.size) * q)
                 elif m == "rotate":

@@ -1,0 +1,53 @@
+# UI-kit demo: test fixture for the overlay components (Menu, Tooltip, Modal, Drawer, Toast; open() / close()),
+# Cursor.click(target=), swap_views and spring(bounce=0) (no UI bounce). Real-product timings (brief type demo).
+# Not a style example.
+meta:
+  name: UI demo
+  style_ref: custom
+  concept: "A reporting app on a desk and its phone companion: every overlay a product shows."
+format:
+  aspect: "16:9"
+  fps: 30
+  duration: 8.5
+  platform: web
+palette:
+  bg:       {value: "#E6EAF1", why: "soft grey-blue desk the screens sit on"}
+  surface:  {value: "#FFFFFF", why: "cards, menus, sheets"}
+  text:     {value: "#0F172A", why: "ink"}
+  muted:    {value: "#64748B", why: "secondary text, icons"}
+  accent:   {value: "#4F46E5", why: "the one action colour"}
+  accent_2: {value: "#16A34A", why: "success chip"}
+type:
+  scale: {base: 0.026, ratio: 1.25, why: "test"}
+  roles:
+    display: {family: "Lato", weight: 900, step: 5, line_height: 0.95, tracking: -0.02, why: "test"}
+    title:   {family: "Lato", weight: 700, step: 2, line_height: 1.1, why: "test"}
+    body:    {family: "Lato", weight: 400, step: 0, line_height: 1.3, why: "test"}
+    small:   {family: "Lato", weight: 400, step: -1, line_height: 1.3, why: "test: phone UI"}
+grid: {columns: 12, margin: 0.08, gutter: 0.02, why: "test"}
+shape: {radius: 0.012, stroke: 0.002, why: "test"}
+light:
+  key: {from: top-left, color: "#FFFFFF", intensity: 0.2}
+  ground: soft grey desk
+  shadows: soft
+  depth_of_field: {aperture: 0, focus: 0}
+  accent_lives_in: the primary buttons and the menu hover
+  why: "test fixture for the UI overlays"
+space: {mode: flat, why: "test fixture: product UI head-on, one plane"}
+motion:
+  tempo: medium
+  easing: {enter: out_quint, exit: out_cubic, move: ui_in_out, emphasis: "spring:ui", transition: in_out_cubic}
+  durations: {micro: 0.12, short: 0.2, medium: 0.3, long: 0.5}
+  stagger: [0.04, out_cubic]
+  transitions: [cut]
+  why: "test: UI timings and an eased stagger from design.yaml"
+fx:
+  enabled: {}
+  forbidden: []
+  why: "test"
+sound:
+  genre: minimal
+  bpm: 100
+  key: "A minor"
+  loudness: -14
+  why: "test"

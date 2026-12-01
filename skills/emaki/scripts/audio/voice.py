@@ -297,6 +297,44 @@ def track_tempo(path):
     import analyze
     sr = 22050
     x = analyze._audio(path, sr)
+    if analyze.peak_dbfs(x) < analyze.SILENT_DBFS:
+        return None, 0.0                          # silence has no tempo
     env, _, dt = analyze._onset_env(x, sr)
     bpm, beats = analyze._tempo_beats(env, dt)
     return bpm, (float(beats[0]) if len(beats) else 0.0)
+
+
+def track_drops(path, n=5):
+    """The track's strongest drops: onsets where the level jumps after a quieter stretch (a
+    breakdown into the full beat). -> [(t_seconds, jump_db)], strongest first. Used by
+    `mv.py beats --drop-at T` to choose sound.track_start so a drop lands on the film's key frame
+    (a brand film: the track's drop at 21.5 s landed on the key word at 3.7 s)."""
+    import subprocess as _sp
+    sr = 22050
+    raw = _sp.run(["ffmpeg", "-v", "error", "-i", path, "-ac", "1", "-ar", str(sr), "-f", "f32le", "-"],
+                  capture_output=True).stdout
+    x = np.frombuffer(raw, np.float32).astype(np.float64)
+    hop = int(sr * 0.02)
+    m = len(x) // hop
+    if m < 100:
+        return []
+    e = 20 * np.log10(np.sqrt((x[: m * hop].reshape(m, hop) ** 2).mean(axis=1)) + 1e-9)
+    w = int(1.0 / 0.02)                       # 1 s before vs 1 s after
+    cands = []
+    for i in range(w, m - w):
+        before = np.mean(e[i - w:i])
+        after = np.mean(e[i:i + w])
+        jump = after - before
+        if jump > 4.0 and after > np.percentile(e, 60):
+            cands.append((i, jump))
+    cands.sort(key=lambda c: -c[1])
+    picked = []
+    for i, j in cands:
+        if all(abs(i - k) > w * 4 for k, _ in picked):
+            # the exact hit: the biggest single-frame rise near i
+            lo, hi = max(1, i - 15), min(m - 1, i + 15)
+            k = lo + int(np.argmax(np.diff(e[lo - 1:hi])))
+            picked.append((k, j))
+        if len(picked) >= n:
+            break
+    return [(round(k * 0.02, 2), round(j, 1)) for k, j in picked]

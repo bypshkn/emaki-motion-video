@@ -12,9 +12,20 @@ Spec strings accepted by `ease()`:
   bezier(.2,.8,.2,1)       custom CSS-style cubic-bezier
   elastic_out(1, .3)       amplitude, period   (also elastic_in, elastic_in_out)
   bounce_out | bounce_in | bounce_in_out
-  spring | spring(170,26) | spring(170,26,1) | spring:gentle|wobbly|stiff|slow|snappy
+  spring(bounce=0.2)       damping ratio = 1 - bounce (bounce 0..0.9; 0 = no overshoot)
+  spring:ui|soft|playful   bounce 0 / 0.15 / 0.3 (overshoot 0 / 0.4 % / 4.7 %)
+  spring | spring(170,26) | spring(170,26,1) | spring:gentle|wobbly|stiff|slow|snappy (legacy)
   steps(4)
 CSS aliases: ease, ease-in, ease-out, ease-in-out.
+
+Springs are time-normalised: the curve is stretched over the key's duration, so only the
+damping ratio (zeta = damping / (2 * sqrt(stiffness * mass))) shapes it. Stiffness and mass on
+their own change nothing: spring(170,26) and spring(680,52) are the same curve. Write springs
+as `spring(bounce=...)` and set the time with the key's duration.
+
+Stagger: wherever the engine takes a `stagger`, a number is the equal step between units, and
+a tuple `(step, "ease")` spreads the same total ((n - 1) * step) along that ease, so the gaps
+shrink ("out_cubic") or grow ("in_cubic") over the group. See stagger_delays().
 """
 import math
 import re
@@ -32,12 +43,39 @@ BEZIERS = {
     # CSS keywords
     "ease": (0.25, 0.1, 0.25, 1), "ease-in": (0.42, 0, 1, 1), "ease-out": (0, 0, 0.58, 1),
     "ease-in-out": (0.42, 0, 0.58, 1), "smooth": (0.37, 0, 0.63, 1),
+    # asymmetric in-out: slow start, long soft landing (UI moves between two rests)
+    "ui_in_out": (0.77, 0, 0.175, 1),
+    # bottom sheet / drawer curve (credit: Ionic framework)
+    "drawer": (0.32, 0.72, 0, 1),
 }
-SPRINGS = {  # stiffness, damping, mass (react-spring style presets)
+# Emil Kowalski's "strong ease-out" (0.23, 1, 0.32, 1) is ~ our out_quint (0.22, 1, 0.36, 1).
+
+# Springs defined by bounce (Motion / SwiftUI notation): damping ratio = 1 - bounce.
+# Overshoot of the curve: ui 0, soft 0.4 %, playful 4.7 % (bounce 0.2: 1.4 %, 0.5: 16 %).
+SPRING_BOUNCE = {"ui": 0.0, "soft": 0.15, "playful": 0.3}
+BOUNCE_MAX = 0.9
+# Legacy react-spring presets (stiffness, damping, mass). The curve is time-normalised, so only
+# their damping ratio matters; stiffness and mass do NOT change speed. What they really do:
+#   default  zeta 1.00  overshoot ~0     (critically damped)
+#   snappy   zeta 0.70  overshoot 4.7 %
+#   stiff    zeta 0.69  overshoot 5.1 %
+#   gentle   zeta 0.64  overshoot 7.4 %
+#   wobbly   zeta 0.45  overshoot 21 %   (playful only)
+#   slow     zeta 1.79  overshoot 0      (overdamped: NOT slower, just no bounce and a long tail)
+SPRINGS = {
     "default": (170, 26, 1), "gentle": (120, 14, 1), "wobbly": (180, 12, 1),
     "stiff": (210, 20, 1), "slow": (280, 60, 1), "snappy": (400, 28, 1),
 }
 DEFAULT = "in_out_cubic"
+
+
+def spring_params(bounce):
+    """(stiffness, damping, mass) with damping ratio 1 - bounce. Stiffness 100 / mass 1 keeps
+    zeta exact (bounce 0 -> zeta 1.0 exactly, the critically damped branch in Python and AE)."""
+    b = float(bounce)
+    if not (0.0 <= b <= BOUNCE_MAX + 1e-9):
+        raise ValueError(f"spring bounce must be in [0, {BOUNCE_MAX}]: {bounce}")
+    return 100.0, 20.0 * (1.0 - b), 1.0
 
 
 def _bezier_fn(x1, y1, x2, y2):
@@ -237,9 +275,19 @@ def ease(spec=None):
             def fn(u):
                 return (1 - _bounce_out(1 - 2 * u)) / 2 if u < 0.5 else (1 + _bounce_out(2 * u - 1)) / 2
         return Ease(s, fn, kind="expr", params={"type": "bounce", "mode": k})
+    m = re.fullmatch(r"spring\(bounce=(%s)\)" % _num, s) or re.fullmatch(r"spring:(ui|soft|playful)", s)
+    if m:
+        g = m.group(1)
+        b = SPRING_BOUNCE[g] if g in SPRING_BOUNCE else float(g)
+        k, c, ms = spring_params(b)
+        return Ease(s, spring_curve(k, c, ms), kind="expr",
+                    params={"type": "spring", "stiffness": k, "damping": c, "mass": ms, "bounce": b})
     m = re.fullmatch(r"spring(?::(\w+))?(?:\((%s)?,?(%s)?,?(%s)?\))?" % (_num, _num, _num), s)
     if m:
         if m.group(1):
+            if m.group(1) not in SPRINGS:
+                raise ValueError(f"Unknown spring preset {m.group(1)!r}: ui | soft | playful "
+                                 f"(or legacy {' | '.join(SPRINGS)})")
             k, c, ms = SPRINGS[m.group(1)]
         else:
             k, c, ms = SPRINGS["default"]
@@ -283,3 +331,72 @@ def tween(t, t0, t1, a, b, spec=None):
 def progress(t, t0, t1, spec=None):
     """Eased 0..1 progress of t within [t0, t1]."""
     return tween(t, t0, t1, 0.0, 1.0, spec)
+
+
+# ----------------------------------------------------------------------------- stagger
+
+class Stagger(float):
+    """A stagger step that carries an ease. It behaves as the plain number everywhere (old code
+    that multiplies `D.motion.stagger` keeps working, with equal gaps); the engine's own helpers
+    read `.ease` and spread the delays along it."""
+
+    def __new__(cls, step, ease_spec=None):
+        obj = float.__new__(cls, step)
+        obj.ease = ease_spec
+        return obj
+
+    def __repr__(self):
+        return f"Stagger({float(self):g}, {self.ease!r})"
+
+    def scaled(self, k):
+        return Stagger(float(self) * k, self.ease)
+
+
+def stagger_spec(v):
+    """Number -> float; (step, "ease") / [step, "ease"] / Stagger -> Stagger; None -> None."""
+    if v is None or isinstance(v, Stagger):
+        return v
+    if isinstance(v, (tuple, list)):
+        if len(v) != 2:
+            raise ValueError(f"stagger tuple is (step, 'ease'): {v!r}")
+        ease(v[1])                              # fail early on a bad spec
+        return Stagger(float(v[0]), v[1])
+    return float(v)
+
+
+def stagger_scale(v, k):
+    """Stagger times k, keeping its ease (D.motion.stagger * 2 would drop it)."""
+    s = stagger_spec(v)
+    return s.scaled(k) if isinstance(s, Stagger) else s * k
+
+
+def stagger_delays(v, n, keys=None):
+    """Delays (s) for n units in order. Number: i * step (equal gaps). (step, ease): the same
+    total (n - 1) * step distributed along the ease, so gaps shrink or grow. `keys` (optional,
+    one number per unit, e.g. distance from the centre of a grid) replaces the rank i: delay =
+    key * step, or with an ease max_key * step * ease(key / max_key)."""
+    s = stagger_spec(v) or 0.0
+    step = float(s)
+    ks = list(range(n)) if keys is None else [float(k) for k in keys]
+    e = getattr(s, "ease", None)
+    if not e or not ks:
+        return [k * step for k in ks]
+    kmax = max(ks)
+    if kmax <= 0:
+        return [0.0 for _ in ks]
+    total = kmax * step
+    f = ease(e)
+    return [min(total, max(0.0, total * f(k / kmax))) for k in ks]
+
+
+def log_ease(base, r):
+    """Ease for a ratio value (camera zoom, a scale over a wide range): a plain lerp from v0 to
+    v1 = v0 * r becomes v0 * r ** base(u), equal ratios in equal times. A big push no longer
+    slows to a crawl at its end and a pull-back no longer rushes at its end. r <= 0 or r == 1:
+    the base ease unchanged."""
+    b = ease(base)
+    if r is None or r <= 0 or abs(r - 1.0) < 1e-6:
+        return b
+    lr = math.log(r)
+    return Ease(f"log({b.spec},{r:.6g})", lambda u, _b=b: (math.exp(lr * _b(u)) - 1.0) / (r - 1.0), kind="expr",
+                params={"type": "log", "r": float(r), "base": b})

@@ -49,6 +49,8 @@ def load_project(video_py, **build_kw):
     try:
         spec.loader.exec_module(mod)
         P = mod.build(**build_kw)
+        if hasattr(P, "finalize"):
+            P.finalize()
     finally:
         os.chdir(cwd)
     P.root = root
@@ -73,6 +75,14 @@ def _mb_settings(P, t):
     return _auto_blur(P, t)
 
 
+# Zoom, roll and orbit move the frame edges radially: frame() bridges only the straight pan, so
+# these need sub-frames close enough to read as a streak. With the old cap of 10 a fast push showed
+# its type as a staircase of copies 8-10 px apart (tests/handoff_demo 4.4-4.8 s, 2026-11-26); at
+# 2.5 px apart the streak is smooth. A film approved before 2026-11-27 keeps the old count
+# (design.yaml compat).
+RADIAL_PX, RADIAL_MAX = 2.5, 32
+
+
 def _auto_blur(P, t, shutter_deg=180.0, px_per_sample=5.0, max_samples=10):
     """Real motion blur only where the camera moves fast (travel, whip-like moves): the
     number of sub-frames grows with the on-screen displacement during the shutter, so held
@@ -83,15 +93,21 @@ def _auto_blur(P, t, shutter_deg=180.0, px_per_sample=5.0, max_samples=10):
     if not getattr(P, "auto_blur", True):
         return None
     dt = shutter_deg / 360.0 / P.fps
-    disp = 0.0
+    pan = other = 0.0
     for s in P.active_scenes(t):
         cam = s.camera
         if cam.active:
-            disp = max(disp, cam.speed_px(t - s.t0, dt))
+            p, o = cam.speed_parts(t - s.t0, dt)
+            if p + o > pan + other:
+                pan, other = p, o
+    disp = pan + other
     if disp < 2 * px_per_sample:
         return None
-    return {"samples": int(min(max_samples, max(3, math.ceil(disp / px_per_sample) + 1))), "shutter": shutter_deg,
-            "auto": True}
+    n = int(min(max_samples, max(3, math.ceil(disp / px_per_sample) + 1)))
+    design = getattr(P, "design", None)
+    if other > 2 * RADIAL_PX and not (design is not None and design.legacy("2026-11-27")):
+        n = max(n, int(min(RADIAL_MAX, math.ceil(other / RADIAL_PX) + 1)))
+    return {"samples": n, "shutter": shutter_deg, "auto": True}
 
 
 def raw_frame(P, t, scale=1.0, ss=2, hidden=None, preview=False):
@@ -342,18 +358,100 @@ def render_stills(P, ts, scale=0.5, ss=2, workers=None, post=True):
     return [np.frombuffer(d, np.uint8).reshape(H, W, 3) for _, d, _ in res]
 
 
-def estimate_final(P, scale=1.0, fps=None, ss=2, samples=None, workers=None):
-    """Time a sample of frames through the real pipeline (worker pool + encoder) at final
-    settings, spread over the whole timeline, and extrapolate to the full render."""
-    import tempfile
+def frame_class(P, t):
+    """('plain', 1) | ('window', n) | ('auto', n): how a final frame is rendered and how many
+    sub-frames it costs (blur windows and camera auto blur render n sub-frames)."""
+    mb = _mb_settings(P, t)
+    if mb and mb.get("samples", 0) > 1:
+        return ("auto" if mb.get("auto") else "window"), int(mb["samples"])
+    return "plain", 1
+
+
+# The cost of a final frame = post fx + one scene render x its sub-frames (a blur window renders
+# n sub-frames at full supersampling, camera auto blur n at P.mb_ss). The scene render changes a
+# lot along the film (an end card with glass costs 10x a title), so it is measured at evenly
+# spaced times and interpolated. In the worker pool a frame costs more than alone (memory,
+# the 6 MB hand-over to the encoder): PER_FRAME_S + POOL_X x alone. Calibrated 2026-11-26, 4
+# cores, on real 2 s chunks of a 14 s reel's final. The old estimator timed 24 frames through
+# a fresh pool and said 314 s for a 192 s final, 74 min for a 12 min one; the preview's guess
+# left the blur windows out and said 35 s.
+PER_FRAME_S = 0.094
+POOL_X = 1.32
+CHUNK_OVERHEAD_S = 4.3  # per chunk: fork of the workers, encoder start and tail
+
+
+def estimate_final(P, scale=1.0, fps=None, ss=2, samples=None, workers=None, cap_s=None, chunk_s=2.0):
+    """Measure the final render time in this process: one warm-up frame, then the scene render at
+    `samples` evenly spaced times (at most `cap_s` seconds of measuring), the post fx once and the
+    cost of a camera-blur sub-frame once; sum over the real sub-frame count of every frame."""
     fps = fps or P.fps
     n = int(round(P.duration * fps))
     workers = workers or max(1, min(os.cpu_count() or 2, 8))
-    k = samples or min(n, max(24, workers * 6))
-    ts = [P.duration * (j + 0.5) / k for j in range(k)]
-    with tempfile.TemporaryDirectory() as d:
-        st = render_video(P, os.path.join(d, "est.mp4"), scale=scale, fps=fps, ss=ss, workers=workers,
-                          sample_times=ts)
-    per = st["wall_s"] / k
-    return {"frames": n, "sample_frames": k, "wall_per_frame_s": round(per, 3), "workers": workers,
-            "estimate_s": round(per * n * 1.05, 1)}
+    k = max(2, samples or 24)
+    cap_s = cap_s or 40.0
+    times = [i / fps for i in range(n)]
+    cls = [frame_class(P, t) for t in times]
+    start = time.perf_counter()
+    t_w = times[min(n - 1, n // 3)]
+    raw_frame(P, t_w, scale, ss)                     # warm-up: fonts, surfaces, caches
+    a = time.perf_counter()
+    u8 = (np.clip(raw_frame(P, t_w, scale, ss), 0, 1) * 255).astype(np.uint8)
+    raw_once = time.perf_counter() - a
+    post = 0.0
+    if P.post:
+        ctx = Ctx(P, px=1.0, frame=int(round(t_w * P.fps)), t_abs=t_w, preview=False)
+        ctx.frame_key = int(round(t_w * 120))
+        a = time.perf_counter()
+        POST.apply(u8, t_w, ctx, P.post, P.fx_tracks)
+        post = time.perf_counter() - a
+    auto_r = 1.0
+    if any(c == "auto" for c, _ in cls):
+        sub_ss = min(ss, int(getattr(P, "mb_ss", 1) or 1))
+        a = time.perf_counter()
+        raw_frame(P, t_w, scale, sub_ss)
+        auto_r = min(1.0, (time.perf_counter() - a) / max(1e-6, raw_once))
+    # where to measure: the middle (and quarters, when long) of every run of blur frames first,
+    # since a blur frame multiplies its scene cost by n; then evenly spaced times
+    runs, i = [], 0
+    while i < n:
+        if cls[i][0] != "plain":
+            j = i
+            while j + 1 < n and cls[j + 1][0] != "plain":
+                j += 1
+            runs.append((i, j))
+            i = j + 1
+        else:
+            i += 1
+    runs.sort(key=lambda r: -sum(cls[x][1] for x in range(r[0], r[1] + 1)))     # costliest first
+    want = []
+    for r0, r1 in runs:
+        want.append(times[(r0 + r1) // 2])
+        if r1 - r0 >= 15:
+            want += [times[r0 + (r1 - r0) // 4], times[r0 + 3 * (r1 - r0) // 4]]
+    want += [P.duration * (j + 0.5) / k for j in range(k)]
+    st, sv = [], []
+    for j, t in enumerate(want):
+        if j >= 2 and time.perf_counter() - start > cap_s:
+            break
+        a = time.perf_counter()
+        raw_frame(P, t, scale, ss)
+        st.append(t)
+        sv.append(time.perf_counter() - a)
+    o = np.argsort(st)
+    st, sv = list(np.array(st)[o]), list(np.array(sv)[o])
+    base = np.interp(times, st, sv)
+    alone = np.array([post + b * (m if c == "window" else (m * auto_r if c == "auto" else 1))
+                      for b, (c, m) in zip(base, cls)])
+    pool = PER_FRAME_S + POOL_X * alone
+    chunks = math.ceil(n / max(1, round(chunk_s * fps)))
+    wall = float(pool.sum()) / workers + chunks * CHUNK_OVERHEAD_S
+    kinds = {}
+    for c, m in cls:
+        kinds.setdefault(c, [0, 0])
+        kinds[c][0] += 1
+        kinds[c][1] += m
+    return {"frames": n, "sample_frames": len(st), "workers": workers,
+            "measure_s": round(time.perf_counter() - start, 1),
+            "frames_and_subframes_by_kind": kinds,
+            "wall_per_frame_s": round(wall / max(1, n), 3), "estimate_s": round(wall, 1),
+            "heaviest_t": round(times[int(np.argmax(alone))], 2)}

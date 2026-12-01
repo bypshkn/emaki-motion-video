@@ -45,7 +45,7 @@ motion:
     emphasis: out_back(1.6)
     transition: in_out_expo
   durations: {micro: 0.12, short: 0.25, medium: 0.45, long: 0.8}
-  stagger: 0.03
+  stagger: [0.03, out_cubic]
   transitions: [whip, flash, scale_through, glitch, cut]
   why: "snappy expo curves, every hit on the beat, transitions are fast moves, never fades"
 dynamics:

@@ -54,7 +54,7 @@ motion:
     emphasis: out_back
     transition: in_out_cubic
   durations: {micro: 0.18, short: 0.35, medium: 0.6, long: 1.1}
-  stagger: 0.04
+  stagger: [0.04, out_cubic]  # [step, ease]: gaps shrink to the end; a plain number = equal gaps (motion.md rule 4)
   transitions: [cut, push, wipe]
   why: ""
 dynamics:                    # QA measures the render against these (references/motion.md)

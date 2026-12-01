@@ -1,0 +1,46 @@
+# Hand-off demo: test fixture for Flood, through_letter and the log-scale camera zoom.
+meta:
+  name: Hand-off demo
+  style_ref: custom
+  concept: "A button floods the frame and becomes a card; a word opens through its O; a push into a dot."
+format:
+  aspect: "16:9"
+  fps: 30
+  duration: 6
+  platform: web
+palette:
+  bg:       {value: "#F3F1EC", why: "paper"}
+  surface:  {value: "#FFFFFF", why: "cards"}
+  text:     {value: "#121316", why: "ink"}
+  muted:    {value: "#6B6F78", why: "labels"}
+  accent:   {value: "#FF4B1F", why: "the flood and the carrier"}
+  accent_2: {value: "#1E2CFF", why: "the next world"}
+type:
+  scale: {base: 0.03, ratio: 1.333, why: "test"}
+  roles:
+    display: {family: "Lato", weight: 900, step: 6, line_height: 0.95, tracking: -0.02, why: "test"}
+    title:   {family: "Lato", weight: 900, step: 3, line_height: 1.0, why: "test"}
+    caption: {family: "Lato", weight: 700, step: 0, tracking: 0.04, why: "test"}
+grid: {columns: 12, margin: 0.08, gutter: 0.02, why: "test"}
+shape: {radius: 0.02, stroke: 0.002, why: "test"}
+light:
+  key: {from: top, color: "#FFFFFF", intensity: 0.2}
+  ground: paper
+  shadows: soft
+  accent_lives_in: the flood and the dot
+  why: "test fixture"
+motion:
+  tempo: medium
+  easing: {enter: out_expo, exit: in_cubic, move: in_out_cubic, emphasis: out_back, transition: in_out_cubic}
+  transitions: [cut]
+  why: "test fixture: three hand-offs with a read between them; at tempo fast it failed its own QA (frozen 17 %, target 6 %), a demo the skill points to must pass"
+fx:
+  enabled:
+    grain: {amount: 0.012, luma_weighted: true}
+  forbidden: []
+  why: "test"
+sound:
+  genre: electronic
+  bpm: 120
+  loudness: -14
+  why: "test"

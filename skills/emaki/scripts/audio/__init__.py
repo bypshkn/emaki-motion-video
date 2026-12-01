@@ -103,6 +103,7 @@ def render_audio(P, out_dir, log=print):
             from .voice import voice_env
             mus *= voice_env(voice, n, depth_db=float(snd.get("duck_db", 8.0)))[:, None]
 
+    S.ROOT = root                                                   # `file` sounds: paths from the project
     fx = S.render(events, n, gain_db=float(snd.get("sfx_gain_db", 0.0)), warn=warns.append)
     if voice is not None and np.any(fx):
         fx *= db(-4.0)                                              # effects step back behind a voice

@@ -3,9 +3,12 @@
 Lengths below 1.0 are fractions of the frame's SHORT side; values >= 1 are pixels.
 Every decision block may carry `why:` — `Design.lint()` lists blocks without it.
 """
+import re
+
 import yaml
 
 from .core import _hex
+from .easing import stagger_spec
 
 # Platform UI overlays (px at 1080x1920). Source: Upload-Post safe-zone checker, based on
 # each platform's ad specs (checked 2026-09-23). Organic UI is usually smaller, so the QA
@@ -18,10 +21,27 @@ PLATFORM_ZONES = {
 }
 SAFE_MARGIN = 0.08
 
+# Engine defaults changed on these dates. design.yaml `compat: "YYYY-MM-DD"` (top level or under
+# `motion:`) keeps the defaults a film was approved with: every change dated after it is undone
+# (references/api.md "Changed 2026-11-24").
+DEFAULTS_CHANGED = ("2026-11-24", "2026-11-25", "2026-11-27")
+DEFAULT_STAGGER_EASE = "out_cubic"       # equal steps are the metronome of motion.md rule 4
+
+
+def _compat_date(v, where):
+    if v is None or v == "":
+        return None
+    s = str(v).strip()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", s):
+        raise ValueError(f"design.yaml {where}: a date \"YYYY-MM-DD\" (the engine version the film was approved "
+                         f"with, e.g. \"2026-11-22\"), got {v!r}")
+    return s
+
 
 class Motion:
-    def __init__(self, d):
+    def __init__(self, d, compat=None):
         d = d or {}
+        self.compat = compat
         self.tempo = d.get("tempo", "medium")
         e = d.get("easing") or {}
         self.easing = {"enter": e.get("enter", "out_expo"), "exit": e.get("exit", "in_cubic"),
@@ -32,9 +52,16 @@ class Motion:
         base = {"calm": 1.25, "medium": 1.0, "fast": 0.75}.get(self.tempo, 1.0)
         self.durations = {"micro": 0.18 * base, "short": 0.35 * base, "medium": 0.6 * base, "long": 1.1 * base}
         self.durations.update(dur)
-        self.stagger = d.get("stagger", 0.04 * base)
+        # a number (equal gaps) or [step, "ease"]: a Stagger that still reads as the number.
+        # Without a `stagger` key: 0.04 x tempo along out_cubic (before 2026-11-24: equal steps)
+        default = 0.04 * base if self.legacy("2026-11-24") else [0.04 * base, DEFAULT_STAGGER_EASE]
+        self.stagger = stagger_spec(d.get("stagger", default))
         self.transitions = d.get("transitions", ["cut", "fade"])
         self.raw = d
+
+    def legacy(self, changed):
+        """True when design.yaml `compat` predates the default change of date `changed`."""
+        return bool(self.compat) and self.compat < changed
 
 
 class Design:
@@ -59,7 +86,9 @@ class Design:
         self.type_roles = {k: v for k, v in (t.get("roles") or {}).items() if k != "why"}
         self.grid_raw = r.get("grid") or {}
         self.shape = r.get("shape") or {}
-        self.motion = Motion(r.get("motion"))
+        mo = r.get("motion") or {}
+        self.compat = _compat_date(r.get("compat"), "compat") or _compat_date(mo.get("compat"), "motion.compat")
+        self.motion = Motion(mo, self.compat)
         self.fx = r.get("fx") or {}
         self.sound = r.get("sound") or {}
         self.dynamics = r.get("dynamics") or {}
@@ -69,6 +98,10 @@ class Design:
     def load(cls, path):
         with open(path, encoding="utf-8") as f:
             return cls(yaml.safe_load(f), path)
+
+    def legacy(self, changed="2026-11-24"):
+        """True when the film keeps the defaults from before `changed` (design.yaml compat)."""
+        return bool(self.compat) and self.compat < changed
 
     # ---- binding to frame size
     def bind(self, W, H):

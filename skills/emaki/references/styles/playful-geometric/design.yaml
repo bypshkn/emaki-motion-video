@@ -36,13 +36,13 @@ shape:
 motion:
   tempo: fast
   easing:
-    enter: "spring:wobbly"
-    exit: in_back
+    enter: "spring(bounce=0.4)"     # ~9 % overshoot (was spring:wobbly, 21 %: above the 15 % cap)
+    exit: in_cubic                  # leaves at 0.85 with a fade; never in_back to 0
     move: in_out_back
-    emphasis: "spring(260,14)"
+    emphasis: "spring(bounce=0.45)" # ~13 % (was spring(260,14), ~22 %)
     transition: in_out_quart
   durations: {micro: 0.15, short: 0.3, medium: 0.5, long: 0.9}
-  stagger: 0.05
+  stagger: [0.05, out_cubic]
   transitions: [shape_wipe, push, iris, cut]
   why: "Everything lands with a springy overshoot; shapes pop, squash and morph on the beat"
 fx:

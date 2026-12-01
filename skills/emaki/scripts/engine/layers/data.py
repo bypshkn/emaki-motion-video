@@ -9,7 +9,7 @@ import math
 import os
 
 from ..core import Group, Layer, Prop, P_, color, skia, CURRENT
-from ..easing import ease as _ease
+from ..easing import ease as _ease, stagger_scale, stagger_delays
 from .text import Text, layout_text
 from .shape import Rect, Line, PathShape, Arc, Ellipse, polyline_path
 
@@ -84,11 +84,14 @@ def _separators(sep=None, dec=None):
 
 class Counter(Text):
     """Number that counts from a to b over [t0, t0+dur]. Tabular figures keep digits from
-    jittering. sound='tick' emits rate-limited tick events as digits change."""
+    jittering. sound='tick' emits rate-limited tick events as digits change.
+    step=0.17 changes the digits only every 0.17 s (about 5 frames): a big number that rolls on
+    every frame reads as flicker to QA and to the eye (on a brand film three final renders failed
+    on rolling counters); the last value lands exactly at t0+dur."""
     kind = "counter"
 
     def __init__(self, a, b, t0, dur=1.6, ease="out_expo", decimals=0, sep=None, dec=None,
-                 prefix="", suffix="", style="display", align="left", sound=None, **kw):
+                 prefix="", suffix="", style="display", align="left", sound=None, step=None, **kw):
         self.value = Prop(float(a), "value")
         self.value.key(t0, float(a)).key(t0 + dur, float(b), ease)
         sep, dec = _separators(sep, dec)
@@ -110,10 +113,13 @@ class Counter(Text):
         super().__init__(final, style=style, align=align, features=feats, **kw)
         self._cache = {}
         self.t0, self.dur, self.sound = t0, dur, sound
+        self.step = float(step) if step else None
         self.a, self.b = a, b
         self.src = kw.get("src", "brief")
 
     def text_at(self, t):
+        if self.step and self.t0 < t < self.t0 + self.dur:
+            t = self.t0 + int((t - self.t0) / self.step) * self.step
         return fmt_number(self.value.at(t), **self.fmt)
 
     def render(self, canvas, t, ctx):
@@ -165,7 +171,8 @@ class BarChart(Group):
         super().__init__(**kw)
         d = CURRENT["design"]
         dur = dur or (d.motion.durations["long"] if d else 1.0)
-        stagger = stagger if stagger is not None else (d.motion.stagger * 2 if d else 0.08)
+        stagger = stagger if stagger is not None else (stagger_scale(d.motion.stagger, 2) if d else 0.08)
+        delays = stagger_delays(stagger, len(data))      # number: equal steps; (step, "ease"): along the ease
         ease = ease or (d.motion.easing["enter"] if d else "out_expo")
         n = len(data)
         mv = max_value or nice_max(max(v for _, v in data))
@@ -182,7 +189,7 @@ class BarChart(Group):
         bw = slot * (1 - gap)
         r = radius if radius is not None else min(bw * 0.12, d.radius if d else 6)
         for i, (lab, val) in enumerate(data):
-            ti = t0 + i * stagger
+            ti = t0 + delays[i]
             col = bar if (not hl or i in hl) else (other or "muted")
             if orientation == "v":
                 bh = h * val / mv
@@ -267,7 +274,9 @@ class LineChart(Group):
             for i, (x, y) in enumerate(pts):
                 tt = t0 + dur * (x / w if w else 0)
                 dt = Ellipse(sw * 3.2, fill="bg", stroke=stroke, stroke_width=sw * 0.8, pos=(x, y), name=f"Dot {i}")
-                dt.pop_in(tt - 0.05, 0.35, "out_back")
+                # a small marker grows from a point as the line reaches it: kept at 0 on purpose
+                # (QA scale_zero skips layers under 4 % of the frame)
+                dt.pop_in(tt - 0.05, 0.35, "out_back", frm=0.0)
                 self.add(dt)
         if tip:
             path = ln._path

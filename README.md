@@ -1,6 +1,6 @@
 # Emaki 絵巻
 
-![Version](https://img.shields.io/badge/version-1.1.0-b8923f?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.2.0-b8923f?style=flat-square)
 ![Output](https://img.shields.io/badge/output-mp4_·_After_Effects-1b2650?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-0b0c10?style=flat-square)
 
@@ -12,6 +12,15 @@ Python, a small engine draws every frame, and you approve it in two quick stops 
 render. No stock footage, no generative video, no timeline editor.
 
 Runs wherever Claude can run Python and ffmpeg: **Claude Code** · **Cowork** · **Claude apps with code execution**
+
+**Install in one line** (Claude Code and other coding agents, Node.js 22.20+):
+
+```
+npx skills add bypshkn/emaki-motion-video -g
+```
+
+Claude apps and Cowork: [download emaki.zip](https://github.com/bypshkn/emaki-motion-video/releases/latest/download/emaki.zip)
+and upload it in Settings → Skills. All options: [Install](#install).
 
 ---
 
@@ -29,27 +38,32 @@ Runs wherever Claude can run Python and ffmpeg: **Claude Code** · **Cowork** ·
 ## How it works
 
 ```
- You describe       Claude plans        You approve        Claude animates     You approve       Final render
+ You describe       Claude drafts       You approve        Claude refines      You approve       Final render
 ┌────────────┐     ┌────────────┐     ┌────────────┐     ┌────────────┐     ┌────────────┐     ┌────────────┐
 │  Stage 0   │ ──→ │  Stage 1   │ ──→ │   GATE 1   │ ──→ │  Stage 2   │ ──→ │   GATE 2   │ ──→ │  Stage 3   │
-│   Brief    │     │  Concept   │     │Style frames│     │  Animatic  │     │ Animatic + │     │   Final    │
-│            │     │  and look  │     │  (stills)  │     │ with sound │     │   sound    │     │  1080p mp4 │
+│   Brief    │     │ Concept and│     │   Draft:   │     │ Clean pass │     │ Animatic + │     │   Final    │
+│            │     │   draft    │     │frames+rough│     │ and critic │     │   sound    │     │  1080p mp4 │
 └────────────┘     └────────────┘     └────────────┘     └────────────┘     └────────────┘     └────────────┘
 ```
 
-1. **Brief.** Topic, platform, length, language, your copy (used word for word), brand sources,
-   references. Video references get analysed frame by frame: motion first, then light, then
-   palette.
-2. **Concept and look.** One continuous shot: a carrier object that turns into each next idea, a
-   camera path, a beat list on the music grid, and a design file with palette, type, light and
-   easing. Every decision says why.
-3. **Gate 1: style frames.** Three to five key moments rendered at final quality in seconds.
-   You judge the look on stills, where changes are cheap.
-4. **Animatic.** The whole film at half size with the real sound mix, automated QA and an
-   independent critic pass.
+1. **Brief.** Film type (motion, viral reel or product demo), topic, platform, length,
+   language, your copy (used word for word), brand sources, your track and voice, references.
+   Video references get analysed frame by frame: motion first, then light, then palette.
+2. **Concept and draft.** The story as text first: one sentence, a voice-over script if there is
+   one, and a meaning table (what is on screen per line, whose number it is, why it is there).
+   Then one continuous shot: a carrier object that turns into each next idea, a camera path, a
+   beat list on the music grid, a design file with palette, type, light and easing, style frames
+   and a rough animatic. A first-time viewer and a short critic look at it before you do.
+3. **Gate 1: the draft.** You judge the idea and the look on stills and a rough cut, while
+   changes are cheap. When the look is open, you pick from two or three named directions.
+4. **Clean pass.** The whole film with your track or voice, automated QA, one independent
+   critic pass, one repair, and a recheck of what the critic flagged.
 5. **Gate 2.** You watch the animatic and check the sound by ear.
 6. **Final.** 1080 px on the short side, 2x supersampled, -14 LUFS. Edits after delivery
    re-render only the two-second chunks that changed.
+
+The gate packages are short and built by code from the project files: what to look at, the
+critic's blockers, the machine time so far against the budget for the film's length.
 
 **Sketch mode** skips both gates for a quick style test: one preview, then the final.
 
@@ -78,34 +92,50 @@ built against that, and checks it automatically.
 
 | part | what it does |
 |---|---|
-| Engine (skia-python, HarfBuzz) | text with per-letter animation, shapes and morphs, UI kit, charts, particles, images and SVG, camera with depth of field, transitions, light, glass, soft shadows, motion blur |
-| Space and camera | floor, reflection, light beams, dust; dolly, crane, orbit, dolly zoom, cuts and shot sizes; motion blur that never crosses a cut |
-| Sound (numpy, scipy) | synthesized music bed in 9 genres, sound effects on the beat grid, voice-over word alignment, mixing and mastering to -14 LUFS / -1 dBTP |
-| Generated voice (optional) | a voice-over from Google Cloud Text-to-Speech (Chirp 3 HD), with your own key; takes kept, only new phrases sent |
+| Engine (skia-python, HarfBuzz) | text with per-letter animation, shapes and morphs, charts, particles, images and SVG, camera with depth of field, transitions, light, glass, soft shadows, motion blur; springs set by bounce, entrances from 85 % scale, fills through an object or a letter, a hand-drawn pen line with its nib, print stamps, step counters |
+| UI kit | cards, windows, phones, cursors, inputs, plus menus, tooltips, modals, sheets, moving notifications and view changes inside a window, timed like real products |
+| Space and camera | floor, reflection, light beams, dust; dolly, crane, orbit, dolly zoom, cuts and shot sizes; motion blur that never crosses a cut; a push through a letter into the next composition |
+| Sound (numpy, scipy) | your track with its beat grid and a start point that lands its drop on a chosen frame, sound effects from your own files or synthesized on the beat grid, voice-over word alignment by phrase, mixing and mastering to -14 LUFS / -1 dBTP; a synthesized bed in 9 genres as the draft's placeholder |
+| Generated voice (optional) | a voice-over from Google Cloud Text-to-Speech (Chirp 3 HD), with your own key; an audition of several voices on your own lines; takes kept, only new phrases sent |
+| Your copy | a check of the lines Claude writes for AI tells ("not X, but Y", stacks of short parallel fragments, empty promise words); your own copy is never touched |
 | Rights | a ledger of every external file, a rights pack for the client, copy for the client to approve |
-| QA (25+ checks) | safe zones, reading time, contrast, missing glyphs, slideshow detection, frozen frames, easing, beat sync, loudness, light and tonal range, depth and camera angle, type scale, voice, rights |
-| Critic | an independent review against a yes/no rubric at both gates, run as a separate agent where the app allows it |
+| QA (40+ checks) | safe zones, reading time, settle time on key frames, contrast, missing glyphs, slideshow detection, frozen frames, easing, flicker, ghosting and single-frame jumps, beat sync, energy towards the end, loudness, light and tonal range, depth and camera angle, type scale, brand palette, interface timings, hard-coded times, music, voice, rights |
+| Critic | a short critic on the draft and one full pass on the clean animatic, taste only, at most three blockers, then a recheck; a separate first-time viewer who never saw the brief |
+| Stopwatch | machine time per stage against a budget for the film's length (60, 90 or 120 minutes) |
 | After Effects export | an ExtendScript project with layers, keyframes and expressions, checked against a mock AE before you open it |
 | Five example styles | editorial, neon tech, data, playful geometric, terminal |
 
 Measured in a Linux sandbox on a 47.5 s product film at 1080p: style frames in 3 s, the animatic
-in 20 s, the final in 1.5-2 minutes.
+in 20 s, the final in 1.5-2 minutes. End to end, a 14 s reel reached its final in 30 minutes of
+machine time and a 69 s product film in 75; the preview's estimate of the final render is now
+within a few percent.
 
 ## Install
 
-**Claude Code (plugin):**
+**Claude Code, one line** (also Cursor, Codex and other agents the
+[skills CLI](https://github.com/vercel-labs/skills) supports; needs Node.js 22.20+):
+
+```
+npx skills add bypshkn/emaki-motion-video -g
+```
+
+`-g` installs it for all your projects; leave it out to install into the current project only.
+Later, `npx skills update` brings the newest version.
+
+**Claude apps and Cowork:**
+[download emaki.zip](https://github.com/bypshkn/emaki-motion-video/releases/latest/download/emaki.zip)
+(this link always gives the latest release) and upload it in the Skills section of your settings
+(Settings → Capabilities, or Customize → Skills, depending on the app version). Upload the zip
+as it is, without unpacking it. Code execution must be on.
+
+**Claude Code plugin:**
 
 ```
 /plugin marketplace add bypshkn/emaki-motion-video
 /plugin install emaki@emaki
 ```
 
-**Claude Code (plain skill):** copy `skills/emaki` to `~/.claude/skills/emaki`.
-
-**Claude apps and Cowork:** download `emaki.zip` from
-[Releases](https://github.com/bypshkn/emaki-motion-video/releases) and upload it in the Skills section of
-your settings (Settings → Capabilities, or Customize → Skills, depending on the app version).
-Code execution must be on.
+**By hand:** copy `skills/emaki` to `~/.claude/skills/emaki`.
 
 **First run:** ask Claude "how do I start with Emaki?". You get a short guide: what to bring, how
 the two stops work, and a few prompts to try.
@@ -143,7 +173,9 @@ counter sees only what Emaki sends, not other use of the same billing account.
 
 **You pick the voice.** There is no default. Listen to the samples on Google's
 [Chirp 3 HD page](https://docs.cloud.google.com/text-to-speech/docs/chirp3-hd) and tell Claude
-which one you like, or write it to `tts_voice` in the brief. Trying another voice later costs
+which one you like, or write it to `tts_voice` in the brief. Better: ask for an audition, and
+6-8 voices read the same lines of your own script, so you pick by ear before the film is timed
+to one of them. Each voice costs only those lines' characters. Trying another voice later costs
 only the script's characters again; earlier takes are kept, so going back is free. Quality
 differs between languages: listen before you commit. Google's terms do not allow a generated
 voice in a film for children or teenagers.
@@ -185,14 +217,17 @@ working checklist, not legal advice.
 
 `motion-lib-template/` is an empty library. Copy it as `motion-lib/` above your video projects,
 and every new video starts from the references you analysed, the techniques you collected, the
-styles you approved and the engine extensions that worked. See its
+styles you approved and the engine extensions that worked. A correction you make once becomes a rule
+in its `taste.md`, after your ok, so you don't have to make it twice. See its
 [README](motion-lib-template/README.md).
 
 ## Honest limits
 
-- **Claude cannot listen.** The synthesized bed is simple and must be checked by ear. A
-  generated voice is approved by you, take by take. For anything that matters, bring a
-  voice-over or a licensed track.
+- **Claude cannot listen.** The synthesized bed is a placeholder for the draft: QA fails a
+  final that still uses it until you bring a licensed track (Pixabay works) or say in the brief
+  that you accept it. A generated voice is approved by you, take by take.
+- **Colours come from your brand.** A palette colour Claude invented fails the final until you
+  approve it; with no brand colours, Claude asks.
 - **One network call, and only if you ask for it.** Rendering is local. The generated voice
   sends the script text to Google with your key; nothing else goes out.
 - **Rights are a record, not a guarantee.** Emaki tracks what you tell it and blocks what it
@@ -213,11 +248,13 @@ emaki/
 ├── skills/emaki/              ← the skill
 │   ├── SKILL.md               ← workflow, gates, hard rules
 │   ├── references/            ← motion, art direction, sound, QA, critic, API, licensing, styles
-│   ├── scripts/               ← mv.py (CLI), engine/, audio/, ae/, qa.py, rights.py, analyze.py
+│   ├── scripts/               ← mv.py (CLI), engine/, audio/, ae/, qa.py, gate.py, copycheck.py,
+│   │                            runlog.py, rights.py, analyze.py
 │   ├── assets/templates/      ← brief, design, storyboard, video.py, licenses
 │   ├── assets/licenses/       ← our summaries of the Pixabay and Google TTS terms
-│   └── tests/                 ← smoke, regression, light, dynamics and space demos
-├── motion-lib-template/       ← optional taste library, empty
+│   └── tests/                 ← smoke, regression, QA snapshot, SKILL.md word budget; light,
+│                                dynamics, space, interface and hand-off demos
+├── motion-lib-template/       ← optional taste library, empty (taste rules, palettes, styles)
 ├── docs/                      ← hero image and the code that draws it
 └── .claude-plugin/            ← plugin and marketplace manifests
 ```
@@ -245,6 +282,8 @@ design systems with AI.
 - Motion rules draw on [HyperFrames](https://github.com/heygen-com/hyperframes) motion principles,
   the LottieFiles [motion-design skill](https://github.com/LottieFiles/motion-design-skill) and
   [design-motion-principles](https://github.com/kylezantos/design-motion-principles).
+- Interface motion (roles in a group, uneven stagger, springs by bounce, overlay components,
+  real product timings) draws on Emil Kowalski's [animation skills](https://github.com/emilkowalski/skills).
 - 2026 trend notes: Product Hype, AutoAE and Tangence trend roundups. Safe zones: Upload-Post.
 - Built on [skia-python](https://github.com/kyamagu/skia-python),
   [uharfbuzz](https://github.com/harfbuzz/uharfbuzz), numpy, scipy and ffmpeg.

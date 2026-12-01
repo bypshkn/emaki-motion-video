@@ -42,7 +42,7 @@ motion:
     emphasis: out_quint
     transition: in_out_quart
   durations: {micro: 0.2, short: 0.45, medium: 0.8, long: 1.3}
-  stagger: 0.06
+  stagger: [0.06, out_cubic]
   transitions: [cut, wipe, slide, dip]
   why: "Calm, confident motion: long decelerations, no overshoot. Lines rise from under a mask like turning pages."
 fx:

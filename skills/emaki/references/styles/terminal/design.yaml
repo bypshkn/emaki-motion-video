@@ -39,7 +39,7 @@ motion:
     move: in_out_sine
     emphasis: linear
   durations: {micro: 0.12, short: 0.35, medium: 0.5, long: 1.0}
-  stagger: 0.045
+  stagger: [0.045, out_cubic]
   typewriter_cps: 22
   scramble_run: 3
   transitions: [cut, glitch]

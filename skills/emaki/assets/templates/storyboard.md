@@ -1,12 +1,27 @@
 # Storyboard
 
-Format: __ASPECT__, __DURATION__ s, __FPS__ fps. BPM: __BPM__ (bar = __BAR__ s).
+Format: __ASPECT__, __DURATION__ s, __FPS__ fps. BPM: __BPM__ (bar = __BAR__ s). Type: motion | viral | demo (brief.yaml `type`).
 Copy marked [DEMO COPY] was written by Claude; everything else is verbatim from the brief.
+Length: up to 700 words for a film up to 20 s, 1 200 up to 60 s. The beat list carries the detail;
+`mv.py gate` copies the one sentence, the motion concept, the beats and the hook into the gate package.
 
 ## The film in one sentence (what a first-time viewer must get)
 
-What it is, who it is from, what the viewer should do. Voice: user recording / file / none.
-With a voice, the voice-over script goes here first; the screen text is its key words.
+What it is, who it is from, what the viewer should do. Voice: user recording / file / tts / none.
+
+## Voice-over script [DEMO COPY] (with a voice; the screen text is its key words)
+
+(One phrase per bullet. Lines taken verbatim from the brief lose the [DEMO COPY] mark. No voice:
+delete this section.)
+
+- <phrase 1>
+- <phrase 2>
+
+## Hook line [DEMO COPY] (motion.md 6c; skip if the brief gives the first line)
+
+- chosen: <the line> (mechanic: number -> result | belief vs fact | a case | the cost of a mistake)
+- runner-up: <the line> (mechanic: ...)
+- runner-up: <the line> (mechanic: ...)
 
 ## Motion concept (five lines, before any design)
 
@@ -28,13 +43,20 @@ Where the light comes from, what it falls on, where the accent lives, what has m
 |---|---|---|---|---|---|---|
 | 0.00 | | | | | | |
 
-## Action chains (motion.md section 0, rule 1)
+## Action chains (motion.md section 0, rules 1 and 5)
 
-| element | enter (t, how) | then (t, what) | then / hand-off (t, into what) | technique |
-|---|---|---|---|---|
-| | | | | |
+Role: lead | support | decoration (fades in place) | static. Relation to the element it follows:
+together (same start) | overlap (stagger) | sequence (waits) | carry (moves with its parent).
+
+| element | role | relation | enter (t, how) | then (t, what) | then / hand-off (t, into what) | technique |
+|---|---|---|---|---|---|---|
+| | | | | | | |
+
+## End card [DEMO COPY] (the last line, the call to action; verbatim from the brief when it has one)
+
+- <end line>
 
 ## Gates
 
-- Gate 1: out/styleframes.png (P.keyframes at final quality) + critic on the frames
-- Gate 2: out/preview.mp4 (animatic with sound) + out/timeline.png + QA + critic
+- Gate 1, draft: out/styleframes.png + out/preview.mp4 (rough animatic) + QA + first-time viewer + `mv.py copy` -> `mv.py gate <dir> 1`
+- Gate 2, clean: out/preview.mp4 + critic once + first-time viewer + QA -> `mv.py gate <dir> 2`
