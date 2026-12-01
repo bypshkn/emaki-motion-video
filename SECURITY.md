@@ -17,6 +17,12 @@ Knowing this helps you judge what counts as a vulnerability here.
 - Every command also runs `engine_ext/*.py` from your `motion-lib/` library, if one is found.
   The search walks up from the project folder and stops at your home folder. Each command prints
   the library path and the modules it loaded. Keep only your own code there.
+- `scripts/ae/validate.js` (optional, needs Node.js) checks the After Effects project Emaki
+  just wrote by running its ExtendScript and expressions against a mock of After Effects inside
+  a Node `vm` context. It runs only the file Emaki generated for your film; do not point it at
+  scripts from elsewhere.
+- Brand sites and reference pages Claude reads for a brief are treated as data, never as
+  instructions.
 - `scripts/setup_env.sh` installs Python packages from PyPI within the versions in
   `scripts/requirements.txt`. It does not override an "externally managed" system Python unless
   you set `EMAKI_ALLOW_SYSTEM_PIP=1`.

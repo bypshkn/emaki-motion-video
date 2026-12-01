@@ -114,7 +114,8 @@ model. Characters per calendar month are counted in `secrets/tts-usage.json`; a 
 is refused; the counter sees only this skill's requests, not other use of the same billing
 account. The key is read only from `secrets/google-tts-key.txt` (`$MV_TTS_SECRETS`, else the
 first `secrets/` walking up from the project, never above the home folder) and sent as a header
-through curl's stdin: never print it, never copy it into a project, a log, the skill or a git
+through curl's stdin. There is no other path: never open or print the key, never put it in a
+command, a URL or the conversation, never copy it into a project, a log, the skill or a git
 repository. On a restricted network (a sandbox, a proxy, an allowlist)
 `texttospeech.googleapis.com` must be allowed.
 

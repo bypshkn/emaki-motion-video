@@ -1,6 +1,6 @@
 # Emaki 絵巻
 
-![Version](https://img.shields.io/badge/version-1.2.0-b8923f?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.2.1-b8923f?style=flat-square)
 ![Output](https://img.shields.io/badge/output-mp4_·_After_Effects-1b2650?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-0b0c10?style=flat-square)
 
@@ -13,10 +13,10 @@ render. No stock footage, no generative video, no timeline editor.
 
 Runs wherever Claude can run Python and ffmpeg: **Claude Code** · **Cowork** · **Claude apps with code execution**
 
-**Install in one line** (Claude Code and other coding agents, Node.js 22.20+):
+**Install in one line** (Claude Code, Node.js 22.20+):
 
 ```
-npx skills add bypshkn/emaki-motion-video -g
+npx skills add bypshkn/emaki-motion-video -g -a claude-code
 ```
 
 Claude apps and Cowork: [download emaki.zip](https://github.com/bypshkn/emaki-motion-video/releases/latest/download/emaki.zip)
@@ -116,9 +116,12 @@ within a few percent.
 [skills CLI](https://github.com/vercel-labs/skills) supports; needs Node.js 22.20+):
 
 ```
-npx skills add bypshkn/emaki-motion-video -g
+npx skills add bypshkn/emaki-motion-video -g -a claude-code
 ```
 
+`-a claude-code` puts it where Claude Code looks (`~/.claude/skills`); without it the CLI may
+install only into the shared `~/.agents/skills` folder, which Claude Code does not read. For
+another agent name it instead (`-a cursor`, `-a codex`), or leave `-a` out and pick from the list.
 `-g` installs it for all your projects; leave it out to install into the current project only.
 Later, `npx skills update` brings the newest version.
 
