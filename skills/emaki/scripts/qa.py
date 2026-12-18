@@ -246,12 +246,32 @@ def _check_text_box(P, R, s, anc, L, txt, name, t0, t1, safe, strict):
               t=r_[0][0], layer=name)
     elif held["safe"]:
         r_ = max(held["safe"], key=len)
-        R.add("FAIL", "safe_zone", f"'{short(txt)}' box {fmt_box(r_[len(r_) // 2][1])} outside 8% safe area "
-              f"{fmt_box((l, tp, r, b))} for {r_[-1][0] - r_[0][0] + 0.1:.1f}s", t=r_[0][0], layer=name)
+        R.add("FAIL", "safe_zone", f"'{short(txt)}' leaves the 8% safe area {fmt_box((l, tp, r, b))} "
+              + _zone_detail(r_, (l, tp, r, b)), t=r_[0][0], layer=name)
     elif held["ui"]:
         r_ = max(held["ui"], key=len)
-        R.add("WARN", "safe_zone", f"'{short(txt)}' enters {P.design.format.get('platform')} UI zone "
-              f"{fmt_box((ls, ts_, rs, bs))}", t=r_[0][0], layer=name)
+        R.add("WARN", "safe_zone", f"'{short(txt)}' enters the {P.design.format.get('platform')} UI zone; keep it inside "
+              f"{fmt_box((ls, ts_, rs, bs))}: " + _zone_detail(r_, (ls, ts_, rs, bs)), t=r_[0][0], layer=name)
+
+
+def _zone_detail(run, rect):
+    """Where and by how much a text box leaves a rectangle, from its worst sample in the run:
+    '3.40-4.90s, worst at 4.60s: box (96, 1180, 640, 1290) crosses the bottom edge (y=1248) by 42 px'.
+    Why (2026-12-01, a 10 s reel): the UI zone WARN gave only the zone, so the agent moved the layout
+    three times before it found that a late camera drift pushed the last line 40 px into the zone."""
+    names = (("left", "x", 0, -1), ("top", "y", 1, -1), ("right", "x", 2, 1), ("bottom", "y", 3, 1))
+    worst = None
+    for t, box in run:
+        for edge, axis, i, sign in names:
+            over = (box[i] - rect[i]) * sign
+            if over > 0 and (worst is None or over > worst[0]):
+                worst = (over, t, box, edge, axis, rect[i])
+    span = f"{run[0][0]:.2f}-{run[-1][0]:.2f}s"
+    if worst is None:
+        return span
+    over, t, box, edge, axis, lim = worst
+    return (f"{span}, worst at {t:.2f}s: box {fmt_box(box)} crosses the {edge} edge ({axis}={lim:.0f}) "
+            f"by {over:.0f} px (check camera moves late in the shot too)")
 
 
 def check_allowances(P, R):
@@ -1978,14 +1998,39 @@ def check_dynamics(P, R, video, brief=None, final=False):
     elif m["longest_still_s"] > tgt["max_still"]:
         R.add("WARN", "dynamics", f"longest freeze {m['longest_still_s']}s > {tgt['max_still']}s")
     check_settle(P, R, m, brief)
+    hits, added = designed_hits(P, m)
+    if added:
+        R.add("INFO", "dynamics", f"{added} designed cut(s) counted as hits that the picture alone does not show "
+              f"(a cut between two similar pages): {hits} hits in total")
     expected = m["duration_s"] / tgt["hit_interval"]
-    if m["hits"] < expected * 0.5:
+    if hits < expected * 0.5:
         # under half the beat: FAIL for a motion or viral film (a brand reel draft had 2 of ~24 and read
         # as very weak; approved finals measured 61-92 % of their target). A calm brief
         # loosens design.yaml `dynamics.hit_interval` with a why instead
         lvl = "WARN" if brief_type(brief) == "demo" or expected < 4 else "FAIL"   # under 4 beats: too short to judge
-        R.add(lvl, "dynamics", f"{m['hits']} big hits in {m['duration_s']}s, ~{expected:.0f} expected at one per "
-              f"{tgt['hit_interval']}s: slams, cuts, flashes, punches, whips land the beats")
+        R.add(lvl, "dynamics", f"{hits} big hits in {m['duration_s']}s, ~{expected:.0f} expected at one per "
+              f"{tgt['hit_interval']}s: slams, cuts, flashes, punches, whips land the beats. If the film is calm by "
+              f"design, set design.yaml dynamics.hit_interval (seconds between hits) with a why instead of adding hits")
+
+
+def designed_hits(P, m, tol=0.1):
+    """Measured hits plus the cuts the project declares (a scene that starts without a transition,
+    s.camera.cut / shot) that the video measure missed: (total, added).
+    Why (2026-12-01, a 10 s editorial reel): two hard cuts between pages of serif type on paper
+    changed under 8 % of the frame, so analyze.metrics saw 0 hits; the agent spent four loops
+    moving reveals around the cuts to make QA see them."""
+    seen = [float(t) for t in m.get("hit_times", [])]
+    designed = []
+    for s in P.scenes:
+        if s.t0 > 1e-6 and not (s.transition and s.transition.dur > 0):
+            designed.append(s.t0)
+        designed += [s.t0 + c for c in s.camera.cuts if 0 < c < s.dur]
+    added = 0
+    for c in sorted(designed):
+        if not any(abs(c - t) <= tol for t in seen):
+            seen.append(c)
+            added += 1
+    return m["hits"] + added, added
 
 
 SETTLE_DEFAULT = {"motion": 0.8, "demo": 0.8, "viral": 0.5}

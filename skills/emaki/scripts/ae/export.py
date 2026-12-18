@@ -12,6 +12,7 @@ audio stems + markers, a CONTROLS null with sliders.
 What is baked (ProRes 4444 with alpha, labelled [BAKED]): particles, noise/pattern/conic
 fills, outline-draw text, glitch windows. Everything baked is listed in README.md.
 """
+import hashlib
 import json
 import math
 import os
@@ -1081,7 +1082,11 @@ def export(P, root, version=None, audio=None, log=print, budget=None, t_call=Non
         res["mock_validation"] = "skipped: Node.js not found (install it to check the .jsx against a mock AE)"
         res["mock_ok"] = None
     elif os.path.exists(val):
-        r = subprocess.run(["node", val, res["jsx"], str(ex.version)], capture_output=True, text=True)
+        # the SHA-256 ties the check to the file just written: validate.js refuses any other .jsx
+        with open(res["jsx"], "rb") as f:
+            sha = hashlib.sha256(f.read()).hexdigest()
+        r = subprocess.run(["node", "--disallow-code-generation-from-strings", val, res["jsx"], str(ex.version), sha],
+                           capture_output=True, text=True)
         res["mock_validation"] = (r.stdout + r.stderr).strip()[-3000:]
         res["mock_ok"] = r.returncode == 0
     return res

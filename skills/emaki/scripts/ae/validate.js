@@ -1,16 +1,24 @@
 // Validate a generated build_project.jsx against a mock of the After Effects object model.
-// Usage: node validate.js <build_project.jsx> [aeVersion]
+// Usage: node --disallow-code-generation-from-strings validate.js <build_project.jsx> <aeVersion> <sha256>
 // What it proves: the script runs end to end, every matchName it touches is one the mock knows,
 // keyframes/eases/values have valid shapes and ranges, referenced files exist, and every
 // expression compiles and evaluates without errors at sample times.
 // What it cannot prove: real AE behaviour. The matchName list is maintained by hand.
+// Safety: it runs only the file export.py has just written (export.py passes its SHA-256 and any
+// other file is refused). The script and every expression run inside Node `vm` contexts with a
+// time limit, and code generation from strings (eval, new Function) is off in every context,
+// Node's own included: the run is refused without the Node flag above.
 "use strict";
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const crypto = require("crypto");
 
-const jsxPath = path.resolve(process.argv[2]);
+const jsxPath = path.resolve(process.argv[2] || "");
 const AEV = parseFloat(process.argv[3] || "24.0");
+const SHA = String(process.argv[4] || "").toLowerCase();
+const NO_CODEGEN = { codeGeneration: { strings: false, wasm: false } };
+const SCRIPT_TIMEOUT_MS = 120000, EXPR_TIMEOUT_MS = 1000;
 const issues = [];
 const stats = { comps: 0, layers: 0, keys: 0, expressions: 0, exprEvals: 0, effects: 0, footage: 0 };
 function fail(msg) { throw new Error(msg); }
@@ -90,7 +98,8 @@ class Property {
     this.keys[i - 1].ie = inE; this.keys[i - 1].oe = outE; }
   set expression(code) {
     if (!this.spec.anim && this.spec.anim !== undefined && this.spec.kind !== "textdoc") fail(this.path() + " cannot take an expression");
-    try { new Function(code); } catch (e) { fail(this.path() + ": expression syntax error: " + e.message + "\n" + code.slice(0, 300)); }
+    try { new vm.Script(code, { filename: "expression" }); }   // compiles only, runs nothing
+    catch (e) { fail(this.path() + ": expression syntax error: " + e.message + "\n" + code.slice(0, 300)); }
     this._expr = code; stats.expressions++; EXPRS.push(this);
   }
   get expression() { return this._expr; }
@@ -264,10 +273,10 @@ if (AEV >= 24) appM.fonts = { getFontsByPostScriptName(n) { return [{ postScript
 const sandbox = { app: appM, $: { fileName: jsxPath, writeln: (s) => {} }, File: FileM, ImportOptions, Shape, KeyframeEase, MarkerValue, TextDocument,
   KeyframeInterpolationType, ParagraphJustification, BlendingMode, TrackMatteType, MaskMode, PropertyValueType, AutoOrientType,
   alert: (m) => { sandbox.__alerts.push(String(m)); }, confirm: () => true, __alerts: [] };
-vm.createContext(sandbox);
+vm.createContext(sandbox, NO_CODEGEN);
 
 // ------------------------------------------------------------------------- expression evaluation
-function evalExpressions() {
+function checkExpressions() {
   const helpers = {
     add: (a, b) => Array.isArray(a) ? a.map((x, i) => x + b[i]) : a + b, sub: (a, b) => Array.isArray(a) ? a.map((x, i) => x - b[i]) : a - b,
     mul: (a, k) => Array.isArray(a) ? a.map(x => x * k) : a * k, clamp: (v, a, b) => Math.max(a, Math.min(b, v)),
@@ -289,8 +298,7 @@ function evalExpressions() {
       });
       ctx.value = p.spec.kind === "textdoc" ? "text" : ctx.value;
       try {
-        const fn = new Function("ctx", "with (ctx) { return eval(" + JSON.stringify(p._expr) + "); }");
-        const r = fn(ctx);
+        const r = vm.runInContext(p._expr, vm.createContext(ctx, NO_CODEGEN), { filename: "expression", timeout: EXPR_TIMEOUT_MS });
         stats.exprEvals++;
         if (p.spec.kind === "textdoc") { if (typeof r !== "string") fail("source text expression must return a string: " + p.path()); }
         else if (p.matchName === "ADBE Text Expressible Amount") { if (!isNumArr(r, [3])) fail("expressible amount must return [a,a,a]: " + JSON.stringify(r)); }
@@ -304,9 +312,13 @@ function evalExpressions() {
 }
 
 try {
-  const code = fs.readFileSync(jsxPath, "utf8");
-  vm.runInContext(code, sandbox, { filename: path.basename(jsxPath) });
-  evalExpressions();
+  if (!process.execArgv.includes("--disallow-code-generation-from-strings"))
+    fail("run as node --disallow-code-generation-from-strings validate.js ... (export.py does)");
+  const buf = fs.readFileSync(jsxPath);
+  if (!/^[0-9a-f]{64}$/.test(SHA)) fail("no SHA-256 given: validate.js checks only a project export.py has just written");
+  if (crypto.createHash("sha256").update(buf).digest("hex") !== SHA) fail("the .jsx does not match the SHA-256 export.py passed: refusing to run it");
+  vm.runInContext(buf.toString("utf8"), sandbox, { filename: path.basename(jsxPath), timeout: SCRIPT_TIMEOUT_MS });
+  checkExpressions();
   const fatal = sandbox.__alerts.filter(a => a.indexOf("build error") >= 0);
   if (fatal.length) throw new Error(fatal.join("\n"));
   console.log("[mock-ae] OK for AE " + AEV + ": " + JSON.stringify(stats));

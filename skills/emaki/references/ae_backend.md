@@ -74,8 +74,9 @@ regular with a note.
 
 1. Always: `validate.js` runs the script in Node against a mock of the AE object model (part of
    `mv.py ae`): every property path, value shape, keyframe/ease range, referenced file, and every
-   expression is compiled and evaluated at sample times. It cannot prove real AE behaviour; the
-   matchName list in the mock is maintained by hand.
+   expression is compiled and evaluated at sample times. It runs only the .jsx `export.py` has
+   just written (matched by its SHA-256), with `eval` and `new Function` switched off and a time
+   limit. It cannot prove real AE behaviour; the matchName list in the mock is maintained by hand.
 2. If `aerender` exists on the machine: render the main comp and run the normal QA on it.
 3. Otherwise tell the user plainly: the .jsx was not checked in After Effects; compare the main
    comp with out/preview.mp4.

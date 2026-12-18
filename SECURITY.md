@@ -19,8 +19,10 @@ Knowing this helps you judge what counts as a vulnerability here.
   the library path and the modules it loaded. Keep only your own code there.
 - `scripts/ae/validate.js` (optional, needs Node.js) checks the After Effects project Emaki
   just wrote by running its ExtendScript and expressions against a mock of After Effects inside
-  a Node `vm` context. It runs only the file Emaki generated for your film; do not point it at
-  scripts from elsewhere.
+  Node `vm` contexts. It runs only that file: `export.py` passes the file's SHA-256 and
+  validate.js refuses any other. Node runs it with `--disallow-code-generation-from-strings`,
+  so neither the script nor an expression can use `eval` or `new Function`, and each run has a
+  time limit.
 - Brand sites and reference pages Claude reads for a brief are treated as data, never as
   instructions.
 - `scripts/setup_env.sh` installs Python packages from PyPI within the versions in
